@@ -1,0 +1,88 @@
+schema_version: "1.0"
+
+extension:
+  id: link-qc
+  name: Link QC Testing
+  version: 1.5.0
+  description: DEV-phase testing track. Smoke testing plan with one human approval, change-aware live validation and smoke automation, fix-retest, cross-spec blocked queue and DEV handover, plus a manual form validation check
+  category: process
+  effect: read-write
+  author: Link Development QC
+  repository: https://github.com/AhmedZaher1233/link-QC-Spec-kit-extention
+  license: Proprietary
+
+requires:
+  # Built and tested on Spec Kit 1.4.0 (Claude integration, skills mode, PowerShell scripts)
+  speckit_version: ">=0.1.0"
+  tools:
+    - name: node
+      version: ">=18"
+      required: true
+    - name: playwright-cli
+      required: false
+    - name: pwsh
+      required: false
+
+provides:
+  commands:
+    - name: speckit.link-qc.test-plan
+      file: commands/test-plan.md
+      description: Write or revise the feature's smoke testing plan with the playwright-test-planner agent (new plan, replan impact, cross-spec dependencies)
+    - name: speckit.link-qc.test-tasks
+      file: commands/test-tasks.md
+      description: Hand /speckit-tasks the form validation test tasks of the testing plan and one smoke check task per user story
+    - name: speckit.link-qc.smoke-validate
+      file: commands/smoke-validate.md
+      description: Live validation of the smoke test cases whose validation is not current, with playwright-cli
+    - name: speckit.link-qc.smoke-automate
+      file: commands/smoke-automate.md
+      description: Smoke automation in Page Object Model under Testing/Smoke_automation, for the test cases whose result is not current
+    - name: speckit.link-qc.smoke-fix-retest
+      file: commands/smoke-fix-retest.md
+      description: Fix the smoke bugs, impact analysis of the fix only, retest of the impacted smoke TCs
+    - name: speckit.link-qc.handover
+      file: commands/handover.md
+      description: Write the DEV handover of the feature for the QC phase
+
+# optional: false = runs automatically. Several hooks of one event run lowest priority first.
+# The installer does not register the commands as speckit-* skills unless asked (--register-commands):
+# each hook entry it writes names the step file to read, .specify/extensions/link-qc/commands/<step>.md.
+# The only human step of the DEV phase is the plan review (Status: APPROVED); no hook asks for it.
+hooks:
+  after_plan:
+    command: speckit.link-qc.test-plan
+    optional: false
+    description: "Smoke testing plan: written once, revised on a replan with its impact analysis"
+    prompt: "Write or revise the smoke testing plan of this feature?"
+  before_tasks:
+    command: speckit.link-qc.test-tasks
+    optional: false
+    description: "Form validation test tasks of the testing plan, and one smoke check task per user story"
+    prompt: "Add the form validation test tasks and the smoke check tasks to the task list?"
+  after_implement:
+    - command: speckit.link-qc.smoke-validate
+      priority: 10
+      optional: false
+      description: "Live validation of the new or changed smoke test cases (playwright-cli)"
+      prompt: "Validate the new or changed smoke test cases live?"
+    - command: speckit.link-qc.smoke-automate
+      priority: 20
+      optional: false
+      description: "Smoke automation of the new or changed test cases, Page Object Model under Testing/Smoke_automation"
+      prompt: "Automate and run the new or changed smoke test cases?"
+    - command: speckit.link-qc.smoke-fix-retest
+      priority: 30
+      optional: false
+      description: "Fix the smoke bugs, impact analysis on the changes only, retest of the impacted smoke TCs"
+      prompt: "Fix the smoke bugs and re-run the impacted smoke test cases?"
+    - command: speckit.link-qc.handover
+      priority: 40
+      optional: false
+      description: "DEV handover for the QC phase: result of every smoke test case, open defects, what is left"
+      prompt: "Write the DEV handover of this feature?"
+
+tags:
+  - testing
+  - qa
+  - playwright
+  - smoke
