@@ -58,20 +58,24 @@ A smoke test case declares it in its `External dependency` field: `{source} | {w
 
 ## Install
 
-Run from the root of the target project.
+Repository: <https://github.com/AhmedZaher1233/link-QC-Spec-kit-extention>
 
-**From the git repository, nothing to clone:**
+**From GitHub, nothing to clone.** Run from the root of the target project (the folder that contains `.specify/`):
 
 ```bash
-npx git+https://<host>/<org>/link-QC-Spec-kit-extention.git
-# GitHub short form:
-npx github:<org>/link-QC-Spec-kit-extention
+npx github:AhmedZaher1233/link-QC-Spec-kit-extention
+```
+
+To install into another folder, or to pass options, add them after the repository:
+
+```bash
+npx github:AhmedZaher1233/link-QC-Spec-kit-extention path/to/project --dry-run
 ```
 
 **From a local clone:**
 
 ```bash
-git clone <git-url> link-QC-Spec-kit-extention
+git clone https://github.com/AhmedZaher1233/link-QC-Spec-kit-extention.git
 node link-QC-Spec-kit-extention/bin/install.mjs path/to/project
 ```
 
@@ -101,7 +105,7 @@ Running the installer again upgrades in place. It is idempotent.
 The repository is laid out as a Spec Kit extension (`extension.yml`, `commands/`), so the CLI can register the commands and hooks:
 
 ```bash
-specify extension add link-qc --from https://<host>/<org>/link-QC-Spec-kit-extention/archive/refs/tags/v1.0.0.zip
+specify extension add link-qc --from https://github.com/AhmedZaher1233/link-QC-Spec-kit-extention/archive/refs/heads/main.zip
 ```
 
 The CLI does not install Claude skills, agents or the MCP server, so run the installer afterwards as well (it replaces the CLI's hook entries with its own, no duplicates). This path was not tested; the installer path above was.
@@ -110,7 +114,7 @@ The CLI does not install Claude skills, agents or the MCP server, so run the ins
 
 | Path in the project | Content |
 |---|---|
-| `.specify/extensions/link-qc/` | `extension.yml`, `commands/`, `templates/` (testing plan, handover), `scripts/` (`plan-state.mjs`, its self-test, `powershell/setup-testing.ps1`), `docs/` |
+| `.specify/extensions/link-qc/` | Only what the project reads at run time: `extension.yml`, `commands/`, `templates/` (testing plan, handover), `scripts/` (`plan-state.mjs`, `powershell/setup-testing.ps1`) and `.installed.json` (the install record). `README.md`, `CHANGELOG.md`, `docs/`, `bin/` and the self-test stay in this repository |
 | `.specify/extensions.yml` | 6 hook entries with `extension: link-qc`, each naming its step file; everything else in the file is left as it is |
 | `.claude/skills/speckit-link-qc-*/` | Nothing by default. Only with `--register-commands`: the steps as Claude skills |
 | `.claude/skills/form-validation-check/` | Manual form validation check skill with its `checklist.md` |

@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.5.1 — 2026-12-01
+
+The installed folder holds only what a project reads at run time.
+
+- The installer copies `extension.yml`, `commands/`, `templates/` and `scripts/` (without `selftest-*.mjs`) to `.specify/extensions/link-qc/`. `README.md`, `CHANGELOG.md`, `docs/` and `bin/` are no longer copied: the two `docs/` texts are already merged into `CLAUDE.md` and the constitution, and the installer always runs from this repository.
+- An upgrade removes those files from a project that has them. No step, skill, hook or template changed.
+
 ## 1.5.0 — 2026-11-30
 
 Smoke validation and smoke automation are a task and a hook at the same time.

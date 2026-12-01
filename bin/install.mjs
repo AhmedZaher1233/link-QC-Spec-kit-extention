@@ -9,7 +9,10 @@ import { fileURLToPath } from 'node:url';
 
 const EXT_ID = 'link-qc';
 const PKG_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const PAYLOAD = ['extension.yml', 'README.md', 'CHANGELOG.md', 'commands', 'templates', 'scripts', 'docs', 'bin'];
+// Only what a project reads at run time. README, CHANGELOG, docs/ (already merged into CLAUDE.md and the constitution),
+// bin/ and the self-tests stay in the extension repository.
+const PAYLOAD = ['extension.yml', 'commands', 'templates', 'scripts'];
+const NOT_INSTALLED = /^selftest[\w.-]*\.mjs$/;
 const KNOWN_SKILLS = ['link-qc-3c-validate-manual-test-cases-cli-lite', 'link-qc-5c-test-run-automation-lite'];
 const HOOK_EVENTS_ORDER = ['after_plan', 'before_tasks', 'after_implement'];
 const BLOCK_START = '<!-- link-qc:start (managed by the link-qc Spec Kit extension; do not edit inside) -->';
@@ -105,7 +108,7 @@ function install() {
       fs.mkdirSync(EXT_DIR, { recursive: true });
       for (const item of PAYLOAD) {
         const src = path.join(PKG_ROOT, item);
-        if (fs.existsSync(src)) fs.cpSync(src, path.join(EXT_DIR, item), { recursive: true });
+        if (fs.existsSync(src)) fs.cpSync(src, path.join(EXT_DIR, item), { recursive: true, filter: (from) => !NOT_INSTALLED.test(path.basename(from)) });
       }
     });
   }
@@ -190,7 +193,7 @@ function install() {
   if (opts.claudeMd) {
     const claudeMd = path.join(ROOT, 'CLAUDE.md');
     if (fs.existsSync(claudeMd)) upsertBlock(claudeMd, 'CLAUDE.md', path.join(PKG_ROOT, 'docs', 'CLAUDE-snippet.md'));
-    else notes.push('No CLAUDE.md in the project: the testing workflow section was not added (text: .specify/extensions/link-qc/docs/CLAUDE-snippet.md)');
+    else notes.push('No CLAUDE.md in the project: the testing workflow section was not added (text: docs/CLAUDE-snippet.md of the extension repository)');
   }
   const constitution = path.join(SPECIFY, 'memory', 'constitution.md');
   if (opts.constitution) {
@@ -199,7 +202,7 @@ function install() {
       notes.push('Constitution amended: bump its version and "Last Amended" line as your governance rules require');
     } else notes.push('No .specify/memory/constitution.md: the testing rules were not added');
   } else if (fs.existsSync(constitution) && !BLOCK_RE.test(fs.readFileSync(constitution, 'utf8'))) {
-    notes.push('Constitution not changed. To add the testing rules run again with --constitution (text: .specify/extensions/link-qc/docs/constitution-amendment.md)');
+    notes.push('Constitution not changed. To add the testing rules run again with --constitution (text: docs/constitution-amendment.md of the extension repository)');
   }
 
   // 8. Record of what was installed, for --uninstall

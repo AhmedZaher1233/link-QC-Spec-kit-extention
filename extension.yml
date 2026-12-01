@@ -3,7 +3,7 @@ schema_version: "1.0"
 extension:
   id: link-qc
   name: Link QC Testing
-  version: 1.5.0
+  version: 1.5.1
   description: DEV-phase testing track. Smoke testing plan with one human approval, change-aware live validation and smoke automation, fix-retest, cross-spec blocked queue and DEV handover, plus a manual form validation check
   category: process
   effect: read-write

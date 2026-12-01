@@ -1,6 +1,6 @@
 {
   "name": "link-qc-speckit-extension",
-  "version": "1.5.0",
+  "version": "1.5.1",
   "description": "Link QC testing extension for Spec Kit: testing plan with one DEV approval, change-aware live smoke validation and automation, fix-retest, cross-spec blocked queue, DEV handover, manual form validation check",
   "private": true,
   "type": "module",
