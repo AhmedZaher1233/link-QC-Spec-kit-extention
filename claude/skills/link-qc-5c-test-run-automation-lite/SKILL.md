@@ -3,8 +3,8 @@ name: link-qc-5c-test-run-automation-lite
 metadata:
   version: "1.10.0"
 description: >
-  Lightweight twin of link-qc-5-test-run-automation-exp — "automate the approved test cases fast", "lite automation run",
-  "run the automation with fewer tokens", "quick Playwright automation for the user story". Same job (an APPROVED
+  Step of the link-qc Spec Kit extension, not a general skill: run only by its `smoke-automate` and `smoke-fix-retest`
+  steps. Lightweight twin of link-qc-5-test-run-automation-exp. Same job (a
   TEST-CASES document → Playwright Page Object Model automation → smoke / positive / negative behind the 30 % smoke gate →
   report), four stages instead of eight activities, one script (`lite.mjs`) that returns compact verdicts, code writing delegated, a
   four-check Checkpoint A (tsc · POM · TC traceability · assertions) and a three-check Checkpoint B (results integrity · TC
@@ -41,7 +41,7 @@ becomes an approved expected result silently.
 
 | # | Stage | What happens | Load | Scripts |
 |---|---|---|---|---|
-| 1 | **Prepare & Generate** | approval gate (the `Status:` line only) · `init-run` · learning-file grep once · `preflight` · `reconcile --apply` once · **auth strategy once** (`lite auth`) · reuse inventory · POM specs with source-confirmed selectors · **every data change through the data ledger** · declared journeys (`lite journey`) | `references/stage-1-prepare.md` | `lite init-run`, `lite preflight`, `lite auth`, `lite journey`, `lite cache`, `config-inventory.mjs`, `validate-automation.mjs --page-scan` |
+| 1 | **Prepare & Generate** | approval gate (the `Status:` line only; none → no question) · `init-run` · learning-file grep once · `preflight` · `reconcile --apply` once · **auth strategy once** (`lite auth`) · reuse inventory · POM specs with source-confirmed selectors · **every data change through the data ledger** · declared journeys (`lite journey`) | `references/stage-1-prepare.md` | `lite init-run`, `lite preflight`, `lite auth`, `lite journey`, `lite cache`, `config-inventory.mjs`, `validate-automation.mjs --page-scan` |
 | 2 | **Checkpoint A & Test Data** | `checkpoint-a` (tsc + side-effect-free spec load · pom · traceability on resolved titles · assertions; ledger / sign-in warnings · ledger ownership) → fix → repeat · coverage judgements once · test data: reuse, consent per TC for changes (`lite consent`) | `references/stage-2-checkpoint-a.md` | `lite checkpoint-a`, `lite consent` |
 | 3 | **Execute, Analyze & Heal** | smoke → (30 % gate) → positive → negative · classify failures from the stage payload · collect the heals of the stage, heal test code ≤ 2 · burn-in the timing heals, then ONE widened re-run · `teardown` once | `references/stage-3-execute.md` | `lite stage`, `lite rerun-select`, `lite checkpoint-a`, `lite teardown` |
 | 4 | **Checkpoint B & Report** | judgements file · bug narratives (template in the stage file) · `lite finalize` (A refresh if needed → drafts → merge → freshness → report → B → publish with status lines from the gate record → acceptance → `.auth/` removed) · optional ADO · learning write-back · lease release · return | `references/stage-4-finalize.md` | `lite finalize`, `capacity.mjs`, `tc-hash.mjs` |

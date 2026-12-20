@@ -1,0 +1,14 @@
+---
+paths:
+  - "qc/automation/**/*.ts"
+---
+- Page Object Model: a spec under `tests/` holds test cases only. Locators, navigation, `evaluate` and keyboard driving live in a page class under `pages/`.
+- Reuse an existing page class, helper or fixture before adding one. Shared UI (readiness wait, shell, toast) lives once in a base or component class.
+- Every test title starts with its `[TC-ID]` from `qc/{spec-name}/Smoke_TCs.md`. Never invent an id.
+- Every test hard-asserts the functional outcome of its Expected Result (saved, state, page, data); a visibility check alone is not enough.
+- Exact wording (labels, messages) goes through `helpers/soft-text.ts`: a difference is a `potential-bug` annotation, never a failure (the smoke fails on function only).
+- Selectors are confirmed in the application source or an existing page class, never guessed.
+- A mocked dependency is a route fixture under `fixtures/mocks/`, used by that test only; the test carries `@mocked`.
+- Never weaken a functional assertion, skip a test or lengthen a timeout to make a test pass.
+- No credential in code: secrets by name from the project's env file.
+- Change only records the run created, named by `uniqueName()` / `runPrefix()` and recorded in the data ledger.

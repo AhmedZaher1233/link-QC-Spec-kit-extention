@@ -5,15 +5,23 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
+import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const EXT_ID = 'link-qc';
 const PKG_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-// Only what a project reads at run time. README, CHANGELOG, docs/ (already merged into CLAUDE.md and the constitution),
-// bin/ and the self-tests stay in the extension repository.
+// Only what a project reads at run time. README, CHANGELOG, docs/ (its snippet is merged into CLAUDE.md), bin/ and the
+// self-tests stay in the extension repository.
 const PAYLOAD = ['extension.yml', 'commands', 'templates', 'scripts'];
 const NOT_INSTALLED = /^selftest[\w.-]*\.mjs$/;
-const KNOWN_SKILLS = ['link-qc-3c-validate-manual-test-cases-cli-lite', 'link-qc-5c-test-run-automation-lite'];
+const KNOWN_SKILLS = ['link-qc-3c-validate-manual-test-cases-cli-lite', 'link-qc-5c-test-run-automation-lite', 'link-qc-scenario-design', 'form-validation-check'];
+// Skills an earlier version installed (the last two are no longer shipped): removed on uninstall.
+// Rules are single files named link-qc-*.md. Checklists are no longer shipped: the ones an earlier version installed
+// are removed, except the profile, which holds the project's own notes.
+const MANAGED_KINDS = ['rules', 'checklists'];
+const PROFILE = 'link-qc-profile.md';
+// 1.x installed a plan approval guard (PreToolUse hook). 2.x has no approval step: an install or uninstall removes it.
+const LEGACY_GUARD = 'guard-plan-approval.mjs';
 const HOOK_EVENTS_ORDER = ['after_plan', 'before_tasks', 'after_implement'];
 const BLOCK_START = '<!-- link-qc:start (managed by the link-qc Spec Kit extension; do not edit inside) -->';
 const BLOCK_END = '<!-- link-qc:end -->';
@@ -29,26 +37,36 @@ Usage:
 
 Options:
   --uninstall        Remove the extension from the project
-  --constitution     Also append the testing rules to .specify/memory/constitution.md
-  --register-commands  Also register the steps as /speckit-link-qc-* skills (or commands).
-                     Default: not registered. The hooks read the step files in
-                     .specify/extensions/link-qc/commands/, so the Spec Kit skill list stays as shipped.
-  --no-claude-md     Do not add the testing workflow section to CLAUDE.md
-  --no-mcp           Do not add the playwright-test server to .mcp.json
+  --tools            Install playwright-cli when it is missing (npm install -g @playwright/cli@latest).
+                     Without it nothing is installed: a missing playwright-cli is reported with the command
+  --no-claude-md     Do not add the smoke testing section to CLAUDE.md
+  --no-constitution  Do not add the reference section to .specify/memory/constitution.md
   --dry-run          Show what would change, write nothing
   -h, --help         Show this help
   -v, --version      Show the extension version
+
+What an install adds to the project, and nothing else:
+  .specify/extensions/link-qc/      the steps, templates and script
+  .specify/extensions.yml           the hooks of link-qc (other hooks are left as they are)
+  .claude/skills/link-qc-*/         the validation and automation skills
+  .claude/agents/link-qc-*.md       the smoke planner agent
+  .claude/rules/link-qc-*.md        conventions for files under qc/
+  CLAUDE.md                         one marked section
+  .specify/memory/constitution.md   one marked section that points to the rules; it holds no rule
+It writes no Spec Kit template, script, skill or command, no rule or principle in the constitution, and no .mcp.json.
 `;
 
 // ---------- arguments ----------
-const opts = { uninstall: false, constitution: false, claudeMd: true, mcp: true, dryRun: false, register: false };
+const opts = { uninstall: false, constitution: true, claudeMd: true, dryRun: false, register: false, tools: false };
 let targetArg = null;
 for (const arg of process.argv.slice(2)) {
   if (arg === '--uninstall') opts.uninstall = true;
-  else if (arg === '--constitution') opts.constitution = true;
+  else if (arg === '--constitution') opts.constitution = true; // the default since 2.0.0; accepted so old scripts keep working
+  else if (arg === '--no-constitution') opts.constitution = false;
+  else if (arg === '--tools') opts.tools = true;
   else if (arg === '--register-commands') opts.register = true;
   else if (arg === '--no-claude-md') opts.claudeMd = false;
-  else if (arg === '--no-mcp') opts.mcp = false;
+  else if (arg === '--no-mcp' || arg === '--no-guard') { /* options of earlier versions: nothing to switch off any more; accepted so old scripts keep working */ }
   else if (arg === '--dry-run') opts.dryRun = true;
   else if (arg === '-h' || arg === '--help') { process.stdout.write(HELP); process.exit(0); }
   else if (arg === '-v' || arg === '--version') { process.stdout.write(readVersion() + '\n'); process.exit(0); }
@@ -82,12 +100,14 @@ if (notes.length) {
 if (!opts.uninstall) {
   process.stdout.write(`
 Next:
-  1. Restart Claude Code in the project so it loads the new skills, agents and MCP server.
-  2. Run the normal Spec Kit flow: /speckit-plan writes (or, on a replan, revises) the testing plan;
-     the plan reviewer approves it once; /speckit-tasks adds the form validation test tasks;
-     /speckit-implement validates, automates and retests the
-     smoke TCs that are new or changed, then writes the DEV handover.
-  3. Live steps need playwright-cli and the project's own @playwright/test (see the README).
+  1. Restart Claude Code in the project so it loads the skills, the agent and the rules.
+  2. Run the normal Spec Kit flow: /speckit-plan writes (or, on a replan, revises) qc/<spec>/Smoke_TCs.md,
+     owned by the developer, no review step. Its line "Automate Smoke TCs" is true by default:
+     /speckit-tasks then adds the QC phase and /speckit-implement validates and automates the smoke TCs
+     under qc/automation, then writes qc/<spec>/Handover.md. Set it to false to run the smoke TCs by hand:
+     no QC task, no automation, no handover. A feature has these two documents and no other.
+  3. Live steps need playwright-cli (checked above; installed only with --tools) and the project's own
+     @playwright/test (see the README).
 `);
 }
 
@@ -98,6 +118,9 @@ function install() {
     fail(`This copy of the extension has no 'claude' folder (${assets}). Run the installer from the full extension repository.`);
   }
   const version = readVersion();
+  // What the previous install recorded: the only proof that a file outside .specify/extensions/link-qc is ours.
+  const previous = readRecord();
+  if (opts.register) notes.push('--register-commands is ignored: the steps are never copied into skills');
 
   // 1. Extension folder: manifest, commands, templates, scripts
   if (samePath(PKG_ROOT, EXT_DIR)) {
@@ -113,124 +136,131 @@ function install() {
     });
   }
 
-  // 2. QC skills (their scripts are addressed as .claude/skills/<name>/…, so they live there)
+  // 2. QC skills (their scripts are addressed as .claude/skills/<name>/…, so they live there), without their
+  //    self-tests, test fixtures and maintainer notes.
   const skillNames = listDirs(path.join(assets, 'skills'));
   for (const name of skillNames) {
-    act(`.claude/skills/${name}/`, () => replaceDir(path.join(assets, 'skills', name), path.join(CLAUDE, 'skills', name)));
+    act(`.claude/skills/${name}/`, () => replaceDir(path.join(assets, 'skills', name), path.join(CLAUDE, 'skills', name), runtimeOnly));
+  }
+  // Skills an earlier version installed and this one no longer ships
+  for (const name of (previous.skills ?? []).filter((n) => typeof n === 'string' && !skillNames.includes(n))) {
+    const dir = path.join(CLAUDE, 'skills', path.basename(name));
+    if (isDir(dir)) act(`removed .claude/skills/${path.basename(name)}/  (not part of this version)`, () => fs.rmSync(dir, { recursive: true, force: true }));
   }
 
-  // 3. Extension commands. Default: not registered. They stay step files under .specify/extensions/link-qc/commands/
-  //    that the hooks read, so no speckit-* skill is added to the project. --register-commands registers them the way
-  //    the project registers Spec Kit commands.
-  const mode = opts.register ? commandMode() : 'files';
-  const commandFiles = [];
-  for (const file of mode === 'files' ? [] : fs.readdirSync(path.join(PKG_ROOT, 'commands')).filter((f) => f.endsWith('.md')).sort()) {
-    const short = file.replace(/\.md$/, '');
-    const { description, body } = readCommand(path.join(PKG_ROOT, 'commands', file));
-    if (mode === 'skills') {
-      const skill = `speckit-${EXT_ID}-${short}`;
-      const rel = `.claude/skills/${skill}/SKILL.md`;
-      commandFiles.push(`.claude/skills/${skill}`);
-      act(rel, () => writeFile(path.join(ROOT, rel), skillFile(skill, description, short, body)));
-    } else {
-      const rel = `.claude/commands/speckit.${EXT_ID}.${short}.md`;
-      commandFiles.push(rel);
-      const text = `---\ndescription: ${JSON.stringify(description)}\n---\n${body}`.replaceAll(`/speckit-${EXT_ID}-`, `/speckit.${EXT_ID}.`);
-      act(rel, () => writeFile(path.join(ROOT, rel), text));
+  // 3. The steps are never copied into skills or commands: the hooks read them in .specify/extensions/link-qc/commands/.
+  //    Copies an earlier version registered are removed.
+  removeRegisteredCommands('not registered by this version');
+
+  // 4. Rules (path-scoped conventions). Checklists: none are shipped any more; retired ones are removed.
+  for (const kind of MANAGED_KINDS) {
+    const src = path.join(assets, kind);
+    const names = isDir(src) ? fs.readdirSync(src).filter((f) => f.endsWith('.md')).sort() : [];
+    for (const file of names) {
+      const dst = path.join(CLAUDE, kind, file);
+      const incoming = fs.readFileSync(path.join(src, file), 'utf8');
+      if (fs.existsSync(dst) && normalizeEol(fs.readFileSync(dst, 'utf8')) === normalizeEol(incoming)) continue;
+      act(`.claude/${kind}/${file}`, () => writeFile(dst, incoming));
     }
+    for (const file of ownFiles(path.join(CLAUDE, kind)).filter((f) => !names.includes(f))) {
+      if (file === PROFILE) { notes.push(`.claude/${kind}/${PROFILE} is no longer read by link-qc; it holds your own notes, so it was kept — delete it if you do not need it`); continue; }
+      act(`removed .claude/${kind}/${file}  (not part of this version)`, () => fs.rmSync(path.join(CLAUDE, kind, file), { force: true }));
+    }
+    removeIfEmpty(path.join(CLAUDE, kind));
   }
 
-  // Commands an earlier version registered and this one no longer has
-  for (const name of listDirs(path.join(CLAUDE, 'skills')).filter((n) => n.startsWith(`speckit-${EXT_ID}-`))) {
-    if (!commandFiles.includes(`.claude/skills/${name}`)) {
-      act(`removed .claude/skills/${name}/  (not registered by this install)`, () => fs.rmSync(path.join(CLAUDE, 'skills', name), { recursive: true, force: true }));
-    }
-  }
-  const oldCommandsDir = path.join(CLAUDE, 'commands');
-  if (isDir(oldCommandsDir)) {
-    for (const file of fs.readdirSync(oldCommandsDir).filter((f) => f.startsWith(`speckit.${EXT_ID}.`))) {
-      if (!commandFiles.includes(`.claude/commands/${file}`)) {
-        act(`removed .claude/commands/${file}  (not registered by this install)`, () => fs.rmSync(path.join(oldCommandsDir, file), { force: true }));
-      }
-    }
-  }
-
-  // 4. Playwright agents (planner, generator, healer)
+  // 5. Agents: only link-qc-*.md, so a file of Playwright's own `init-agents` is never written or replaced.
   const agentNames = fs.readdirSync(path.join(assets, 'agents')).filter((f) => f.endsWith('.md')).sort();
   for (const file of agentNames) {
-    const src = path.join(assets, 'agents', file);
     const dst = path.join(CLAUDE, 'agents', file);
-    const incoming = fs.readFileSync(src, 'utf8');
-    if (fs.existsSync(dst)) {
-      if (normalizeEol(fs.readFileSync(dst, 'utf8')) === normalizeEol(incoming)) continue;
-      const bak = dst + '.bak';
-      act(`.claude/agents/${file}  (replaced; the previous file is kept as ${file}.bak)`, () => {
-        if (!fs.existsSync(bak)) fs.copyFileSync(dst, bak);
-        writeFile(dst, incoming);
-      });
-    } else {
-      act(`.claude/agents/${file}`, () => writeFile(dst, incoming));
-    }
+    const incoming = fs.readFileSync(path.join(assets, 'agents', file), 'utf8');
+    if (fs.existsSync(dst) && normalizeEol(fs.readFileSync(dst, 'utf8')) === normalizeEol(incoming)) continue;
+    act(`.claude/agents/${file}`, () => writeFile(dst, incoming));
+  }
+  for (const file of ownFiles(path.join(CLAUDE, 'agents')).filter((f) => !agentNames.includes(f))) {
+    act(`removed .claude/agents/${file}  (not part of this version)`, () => fs.rmSync(path.join(CLAUDE, 'agents', file), { force: true }));
+  }
+  // Agents an earlier version installed under Playwright's names: the project's own file comes back when the
+  // installer kept it (.bak), otherwise the file is removed.
+  removeRetiredAgents(previous, agentNames);
+
+  // 6. Leftovers of 1.x that this version does not use
+  removeLegacyGuard();
+  if (previous.version && /^1\./.test(String(previous.version))) {
+    try {
+      if (JSON.parse(fs.readFileSync(path.join(ROOT, '.mcp.json'), 'utf8')).mcpServers?.['playwright-test']) {
+        notes.push('.mcp.json has a "playwright-test" server that link-qc 1.x added; this version does not use it — remove it if nothing else does');
+      }
+    } catch { /* no .mcp.json, or not JSON: nothing to say */ }
+    if (fs.existsSync(path.join(ROOT, 'seed.spec.ts'))) notes.push('seed.spec.ts at the project root is not used by link-qc; delete it if you do not use the agents of Playwright itself');
   }
 
-  // 5. Playwright test MCP server, used by the agents in live mode
-  if (opts.mcp) mergeMcp();
-
-  // 6. Hooks. Unregistered steps: the hook entry itself says which file to read.
+  // 7. Hooks: each entry names the step file to read.
   const hooks = readManifestHooks();
-  if (mode === 'files') {
-    for (const list of Object.values(hooks)) {
-      for (const hook of list) {
-        const short = hook.command.replace(`speckit.${EXT_ID}.`, '');
-        hook.prompt = `Not a skill or slash command. Read .specify/extensions/${EXT_ID}/commands/${short}.md and follow it.`;
-      }
+  for (const list of Object.values(hooks)) {
+    for (const hook of list) {
+      const short = hook.command.replace(`speckit.${EXT_ID}.`, '');
+      hook.prompt = `Not a skill or slash command. Read .specify/extensions/${EXT_ID}/commands/${short}.md and follow it.`;
     }
-    notes.push('The steps are not registered as skills: the hooks read .specify/extensions/link-qc/commands/*.md (use --register-commands to add /speckit-link-qc-* skills)');
   }
   mergeHooks(hooks);
 
-  // 7. CLAUDE.md section and, on request, the constitution rules
+  // 8. CLAUDE.md and the constitution: one marked section each. The constitution section is a reference: it names
+  //    where the rules are (the step files and .claude/rules/link-qc-*.md) and repeats none, so Spec Kit's
+  //    Constitution Check can see them while they keep one home. A section an earlier version wrote is replaced.
   if (opts.claudeMd) {
     const claudeMd = path.join(ROOT, 'CLAUDE.md');
     if (fs.existsSync(claudeMd)) upsertBlock(claudeMd, 'CLAUDE.md', path.join(PKG_ROOT, 'docs', 'CLAUDE-snippet.md'));
-    else notes.push('No CLAUDE.md in the project: the testing workflow section was not added (text: docs/CLAUDE-snippet.md of the extension repository)');
+    else notes.push('No CLAUDE.md in the project: the smoke testing section was not added (text: docs/CLAUDE-snippet.md of the extension repository)');
   }
   const constitution = path.join(SPECIFY, 'memory', 'constitution.md');
-  if (opts.constitution) {
-    if (fs.existsSync(constitution)) {
-      upsertBlock(constitution, '.specify/memory/constitution.md', path.join(PKG_ROOT, 'docs', 'constitution-amendment.md'));
-      notes.push('Constitution amended: bump its version and "Last Amended" line as your governance rules require');
-    } else notes.push('No .specify/memory/constitution.md: the testing rules were not added');
-  } else if (fs.existsSync(constitution) && !BLOCK_RE.test(fs.readFileSync(constitution, 'utf8'))) {
-    notes.push('Constitution not changed. To add the testing rules run again with --constitution (text: docs/constitution-amendment.md of the extension repository)');
+  if (!opts.constitution) {
+    if (removeBlock(constitution, '.specify/memory/constitution.md')) {
+      notes.push('The link-qc section was removed from the constitution: bump its version and "Last Amended" line if your governance rules require it');
+    }
+  } else if (fs.existsSync(constitution)) {
+    const hadBlock = BLOCK_RE.test(fs.readFileSync(constitution, 'utf8'));
+    if (upsertBlock(constitution, '.specify/memory/constitution.md', path.join(PKG_ROOT, 'docs', 'constitution-snippet.md'))) {
+      notes.push(`The constitution ${hadBlock ? 'section of link-qc was replaced by' : 'got'} a reference section (it points to the smoke rules and adds no principle): bump its version and "Last Amended" line if your governance rules require it`);
+    }
+  } else notes.push('No .specify/memory/constitution.md: the reference section was not added');
+  if (fs.existsSync(constitution) && /Testing_plans\.md|Testing\/Manual_Test|link-qc/i.test(fs.readFileSync(constitution, 'utf8').replace(BLOCK_RE, ''))) {
+    notes.push('.specify/memory/constitution.md still has lines of link-qc 1.x written outside the marked section (they name Testing_plans.md, Testing/Manual_Test or link-qc): the installer cannot own them — remove them by hand');
   }
 
-  // 8. Record of what was installed, for --uninstall
+  // 9. playwright-cli: a tool of the machine, never installed unless --tools is given
+  checkTools();
+
+  // 10. Record of what was installed, for the next upgrade and for --uninstall
   if (!opts.dryRun) {
-    const record = { extension: EXT_ID, version, commandMode: mode, skills: skillNames, commands: commandFiles, agents: agentNames };
+    const record = { extension: EXT_ID, version, skills: skillNames, agents: agentNames };
     writeFile(path.join(EXT_DIR, '.installed.json'), JSON.stringify(record, null, 2) + '\n');
   }
 }
 
 // ---------- uninstall ----------
 function uninstall() {
-  let record = {};
-  try { record = JSON.parse(fs.readFileSync(path.join(EXT_DIR, '.installed.json'), 'utf8')); } catch { /* older or CLI install */ }
+  const record = readRecord();
 
   const skills = new Set([...(record.skills ?? []), ...KNOWN_SKILLS]);
-  for (const name of listDirs(path.join(CLAUDE, 'skills'))) {
-    if (name.startsWith(`speckit-${EXT_ID}-`)) skills.add(name);
-  }
   for (const name of skills) {
-    const dir = path.join(CLAUDE, 'skills', name);
-    if (isDir(dir)) act(`removed .claude/skills/${name}/`, () => fs.rmSync(dir, { recursive: true, force: true }));
+    const dir = path.join(CLAUDE, 'skills', path.basename(String(name)));
+    if (isDir(dir)) act(`removed .claude/skills/${path.basename(String(name))}/`, () => fs.rmSync(dir, { recursive: true, force: true }));
   }
-  const commandsDir = path.join(CLAUDE, 'commands');
-  if (isDir(commandsDir)) {
-    for (const file of fs.readdirSync(commandsDir).filter((f) => f.startsWith(`speckit.${EXT_ID}.`))) {
-      act(`removed .claude/commands/${file}`, () => fs.rmSync(path.join(commandsDir, file), { force: true }));
+  removeRegisteredCommands(null);
+
+  for (const kind of MANAGED_KINDS) {
+    for (const file of ownFiles(path.join(CLAUDE, kind)).filter((f) => f !== PROFILE)) {
+      act(`removed .claude/${kind}/${file}`, () => fs.rmSync(path.join(CLAUDE, kind, file), { force: true }));
     }
+    removeIfEmpty(path.join(CLAUDE, kind));
   }
+  for (const file of ownFiles(path.join(CLAUDE, 'agents'))) {
+    act(`removed .claude/agents/${file}`, () => fs.rmSync(path.join(CLAUDE, 'agents', file), { force: true }));
+  }
+  removeRetiredAgents(record, []);
+  removeIfEmpty(path.join(CLAUDE, 'agents'));
+  removeLegacyGuard();
 
   mergeHooks(null);
   removeBlock(path.join(ROOT, 'CLAUDE.md'), 'CLAUDE.md');
@@ -240,42 +270,65 @@ function uninstall() {
     if (samePath(PKG_ROOT, EXT_DIR)) notes.push('Delete .specify/extensions/link-qc by hand: the installer runs from it');
     else act(`removed .specify/extensions/${EXT_ID}/`, () => fs.rmSync(EXT_DIR, { recursive: true, force: true }));
   }
-  notes.push('Kept: .claude/agents/playwright-test-*.md, the playwright-test entry of .mcp.json and the Testing/ folder');
+  notes.push('Kept: the qc/ folder (smoke TCs, handovers, automation), the development dependencies of the project, and playwright-cli when it is installed (a tool of this machine)');
 }
 
-// ---------- commands ----------
-function commandMode() {
-  // Skills (speckit-plan/SKILL.md) is what current Spec Kit writes for Claude; older projects use .claude/commands/speckit.*.md
-  if (isDir(path.join(CLAUDE, 'skills', 'speckit-plan'))) return 'skills';
+// ---------- playwright-cli ----------
+/** One implementation of the check: the `tools` command of smoke-state.mjs, the same one the steps run. */
+function checkTools() {
+  const script = path.join(PKG_ROOT, 'scripts', 'smoke-state.mjs');
+  const flags = opts.tools ? ['--install', ...(opts.dryRun ? ['--dry-run'] : [])] : [];
+  const run = spawnSync(process.execPath, [script, 'tools', '--root', ROOT, ...flags], { encoding: 'utf8' });
+  let result = null;
+  try { result = JSON.parse(run.stdout); } catch { /* reported below */ }
+  if (!result) { notes.push(`playwright-cli could not be checked (${String(run.stderr || run.error?.message || 'no output').trim().split('\n')[0]})`); return; }
+  if (result.gate === 'ERROR') { notes.push(`playwright-cli was NOT installed: ${result.reason}`); return; }
+  if (result.installed) {
+    actions.push(`installed playwright-cli${result.version ? ' ' + result.version : ''}  (${result.installCommand}: a tool on this machine, not a file of the project)`);
+    notes.push(`If a run reports that no browser is available: ${result.browserCommand}`);
+  } else if (result.wouldRun) actions.push(`playwright-cli  (would run: ${result.wouldRun})`);
+  else if (!result.found) notes.push(`playwright-cli is not installed: the live validation of the smoke TCs will stop as BLOCKED. Install it with: ${result.installCommand}   (or run this installer again with --tools)`);
+}
+
+// ---------- what earlier versions installed ----------
+function readRecord() {
+  try { return JSON.parse(fs.readFileSync(path.join(EXT_DIR, '.installed.json'), 'utf8')) ?? {}; } catch { return {}; }
+}
+
+/** The step copies an earlier version (or --register-commands) wrote as skills or commands. */
+function removeRegisteredCommands(why) {
+  const suffix = why ? `  (${why})` : '';
+  for (const name of listDirs(path.join(CLAUDE, 'skills')).filter((n) => n.startsWith(`speckit-${EXT_ID}-`))) {
+    act(`removed .claude/skills/${name}/${suffix}`, () => fs.rmSync(path.join(CLAUDE, 'skills', name), { recursive: true, force: true }));
+  }
   const commandsDir = path.join(CLAUDE, 'commands');
-  if (isDir(commandsDir) && fs.readdirSync(commandsDir).some((f) => /^speckit\..+\.md$/.test(f))) return 'commands';
-  return 'skills';
+  if (!isDir(commandsDir)) return;
+  for (const file of fs.readdirSync(commandsDir).filter((f) => f.startsWith(`speckit.${EXT_ID}.`))) {
+    act(`removed .claude/commands/${file}${suffix}`, () => fs.rmSync(path.join(commandsDir, file), { force: true }));
+  }
 }
 
-function readCommand(file) {
-  const text = normalizeEol(fs.readFileSync(file, 'utf8'));
-  const match = text.match(/^---\n([\s\S]*?)\n---\n([\s\S]*)$/);
-  if (!match) fail(`Command file without front matter: ${file}`);
-  const line = match[1].split('\n').find((l) => l.startsWith('description:'));
-  if (!line) fail(`Command file without a description: ${file}`);
-  return { description: scalar(line.slice('description:'.length)), body: match[2] };
+/** Agents the previous install recorded and this version does not ship (1.x installed its own copies of
+ *  the Playwright planner, generator and healer). A .bak is the file the project had before: it is put back. */
+function removeRetiredAgents(record, shipped) {
+  for (const file of (record.agents ?? []).filter((f) => typeof f === 'string' && !shipped.includes(f) && !f.startsWith(`${EXT_ID}-`))) {
+    const name = path.basename(file);
+    const dst = path.join(CLAUDE, 'agents', name);
+    const bak = dst + '.bak';
+    if (fs.existsSync(bak)) act(`.claude/agents/${name}  (the file the project had before link-qc is back; ${name}.bak removed)`, () => fs.renameSync(bak, dst));
+    else if (fs.existsSync(dst)) act(`removed .claude/agents/${name}  (installed by an earlier link-qc, not used any more)`, () => fs.rmSync(dst, { force: true }));
+  }
 }
 
-function skillFile(name, description, short, body) {
-  return [
-    '---',
-    `name: ${JSON.stringify(name)}`,
-    `description: ${JSON.stringify(description)}`,
-    'argument-hint: "Optional feature name or scope hint"',
-    'compatibility: "Requires spec-kit project structure with .specify/ directory and the link-qc extension"',
-    'metadata:',
-    '  author: "link-qc-extension"',
-    `  source: ".specify/extensions/${EXT_ID}/commands/${short}.md"`,
-    'user-invocable: true',
-    'disable-model-invocation: false',
-    '---',
-    '',
-  ].join('\n') + body;
+/** The files of a skill a project needs at run time: no self-test, no test fixtures of the engine, no maintainer notes. */
+function runtimeOnly(from) {
+  const rel = from.split(path.sep).join('/');
+  return !/^selftest[\w.-]*\.mjs$/.test(path.basename(from)) && !/\/engine\/scripts\/fixtures$/.test(rel) && !/\/references\/maintainers$/.test(rel);
+}
+
+function removeIfEmpty(dir) {
+  if (!isDir(dir) || fs.readdirSync(dir).length) return;
+  act(`removed the empty folder ${path.relative(ROOT, dir).split(path.sep).join('/')}/`, () => fs.rmdirSync(dir));
 }
 
 // ---------- manifest ----------
@@ -339,6 +392,11 @@ function mergeHooks(hooks) {
 
   const updated = lines.join(eol) + (lines.length ? eol : '');
   if (updated === original) return;
+  // Uninstall: a file that holds nothing but an empty "hooks:" key carries no information; remove it
+  if (!hooks && lines.every((l) => l.trim() === '' || /^hooks:\s*(\{\s*\})?\s*$/.test(l))) {
+    act('removed .specify/extensions.yml (it held only the link-qc hooks)', () => fs.rmSync(file));
+    return;
+  }
   const count = hooks ? Object.values(hooks).reduce((n, list) => n + list.length, 0) : 0;
   act(hooks ? `.specify/extensions.yml  (${count} hooks: ${Object.keys(hooks).join(', ')})` : 'removed the link-qc hooks from .specify/extensions.yml',
     () => writeFile(file, updated));
@@ -472,22 +530,34 @@ function renderHook(hook, indent) {
   return out;
 }
 
-// ---------- .mcp.json ----------
-function mergeMcp() {
-  const file = path.join(ROOT, '.mcp.json');
+// ---------- .claude/settings.json ----------
+/** Removes the 1.x plan approval guard hook of this extension. Other hooks and settings are kept. */
+function removeLegacyGuard() {
+  const file = path.join(CLAUDE, 'settings.json');
+  if (!fs.existsSync(file)) return;
   let config = {};
-  if (fs.existsSync(file)) {
-    try { config = JSON.parse(fs.readFileSync(file, 'utf8')); } catch {
-      notes.push('.mcp.json could not be read as JSON; the playwright-test server was not added');
-      return;
-    }
+  try { config = JSON.parse(fs.readFileSync(file, 'utf8')); } catch {
+    if (fs.readFileSync(file, 'utf8').includes(LEGACY_GUARD)) notes.push('.claude/settings.json could not be read as JSON; remove the 1.x plan approval guard (guard-plan-approval.mjs) by hand');
+    return;
   }
-  if (config.mcpServers && config.mcpServers['playwright-test']) return;
-  const server = process.platform === 'win32'
-    ? { command: 'cmd', args: ['/c', 'npx', 'playwright', 'run-test-mcp-server'] }
-    : { command: 'npx', args: ['playwright', 'run-test-mcp-server'] };
-  config.mcpServers = { ...(config.mcpServers ?? {}), 'playwright-test': server };
-  act('.mcp.json  (playwright-test server)', () => writeFile(file, JSON.stringify(config, null, 2) + '\n'));
+  if (config === null || typeof config !== 'object' || Array.isArray(config)) return;
+  const before = JSON.stringify(config);
+  const isOwn = (hook) => typeof hook?.command === 'string' && hook.command.includes(`${EXT_ID}/scripts/${LEGACY_GUARD}`);
+  const groups = [];
+  for (const group of Array.isArray(config.hooks?.PreToolUse) ? config.hooks.PreToolUse : []) {
+    if (!Array.isArray(group?.hooks)) { groups.push(group); continue; }
+    const rest = group.hooks.filter((hook) => !isOwn(hook));
+    if (rest.length === group.hooks.length) groups.push(group);
+    else if (rest.length) groups.push({ ...group, hooks: rest });
+  }
+  if (groups.length) config.hooks = { ...(config.hooks ?? {}), PreToolUse: groups };
+  else if (config.hooks) {
+    delete config.hooks.PreToolUse;
+    if (Object.keys(config.hooks).length === 0) delete config.hooks;
+  }
+  if (JSON.stringify(config) === before) return;
+  act('removed the 1.x plan approval guard from .claude/settings.json',
+    () => writeFile(file, JSON.stringify(config, null, 2) + '\n'));
 }
 
 // ---------- marked blocks in markdown files ----------
@@ -499,17 +569,19 @@ function upsertBlock(file, label, snippetFile) {
   const updated = BLOCK_RE.test(original)
     ? original.replace(BLOCK_RE, () => block)
     : original.replace(/\s*$/, '') + eol + eol + block + eol;
-  if (updated === original) return;
+  if (updated === original) return false;
   act(`${label}  (link-qc section)`, () => writeFile(file, updated));
+  return true;
 }
 
 function removeBlock(file, label) {
-  if (!fs.existsSync(file)) return;
+  if (!fs.existsSync(file)) return false;
   const original = fs.readFileSync(file, 'utf8');
-  if (!BLOCK_RE.test(original)) return;
+  if (!BLOCK_RE.test(original)) return false;
   const eol = original.includes('\r\n') ? '\r\n' : '\n';
   const updated = original.replace(new RegExp('(\\r?\\n)*' + BLOCK_RE.source + '(\\r?\\n)*'), () => eol);
   act(`removed the link-qc section from ${label}`, () => writeFile(file, updated));
+  return true;
 }
 
 // ---------- helpers ----------
@@ -523,15 +595,21 @@ function writeFile(file, text) {
   fs.writeFileSync(file, text, 'utf8');
 }
 
-function replaceDir(src, dst) {
+function replaceDir(src, dst, filter = () => true) {
   fs.rmSync(dst, { recursive: true, force: true });
   fs.mkdirSync(path.dirname(dst), { recursive: true });
-  fs.cpSync(src, dst, { recursive: true });
+  fs.cpSync(src, dst, { recursive: true, filter });
 }
 
 function listDirs(dir) {
   if (!isDir(dir)) return [];
   return fs.readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name).sort();
+}
+
+/** Files of this extension in a shared .claude folder: link-qc-*.md */
+function ownFiles(dir) {
+  if (!isDir(dir)) return [];
+  return fs.readdirSync(dir).filter((f) => f.startsWith(`${EXT_ID}-`) && f.endsWith('.md')).sort();
 }
 
 function isDir(p) {

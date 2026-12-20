@@ -1,60 +1,102 @@
-# link-qc — Link QC testing extension for Spec Kit
+# link-qc — Link QC smoke testing extension for Spec Kit
 
-Adds the DEV-phase testing track to the standard Spec Kit flow (`/speckit-plan` → `/speckit-tasks` → `/speckit-implement`) in any Spec Kit project that uses Claude Code.
+Adds DEV-phase smoke testing to the standard Spec Kit flow (`/speckit-plan` → `/speckit-tasks` → `/speckit-implement`) in any Spec Kit project that uses Claude Code.
 
-It supports the development team; it is not the QC lifecycle. The DEV phase has one human step, the review and approval of the testing plan. Developer smoke tests are early feedback. The QC phase is separate: it starts from the DEV handover and the approved high-level grid, writes and runs its own test cases in its own files, and gives the final sign-off.
+It supports the development team; it is not the QC lifecycle. A feature gets **two documents and no other**:
+
+| Document | Written | Holds |
+|---|---|---|
+| `qc/{spec-name}/Smoke_TCs.md` | always, by `/speckit-plan` | The smoke test cases, their test data, the cross-spec dependencies and the line `Automate Smoke TCs: true \| false`. Owned by the developer; no review or approval step |
+| `qc/{spec-name}/Handover.md` | only when `Automate Smoke TCs` is `true` | The result of every smoke TC, the potential bugs, the fixes and their retests, and what is left for the QC phase |
+
+The QC phase is separate: it writes and runs its own test cases in its own files and gives the final sign-off.
 
 | Spec Kit step | Hook | Step | What happens |
 |---|---|---|---|
-| after `/speckit-plan` (first plan and every replan) | `after_plan` | `test-plan` | Creates the `Testing/` structure, then the `playwright-test-planner` agent writes `Testing/Manual_Test/{spec-name}/Testing_plans.md`: high-level grid of every scenario, detailed smoke test cases, test data, cross-spec dependencies, and the unit / integration coverage rows from the form validation checklist. On a replan it revises the plan and writes the replan impact; it also collects the blocked smoke TCs of other specs that this feature unblocks |
-| before `/speckit-tasks` | `before_tasks` | `test-tasks` | Hands `/speckit-tasks` the unit and integration test tasks for the form validation points of the plan (`planned` and `not covered` rows), and one smoke check task per user story that runs `smoke-validate` and `smoke-automate` for that story when it is built. Fix-retest, handover and QC work never become tasks |
-| plan review | none (human) | — | **The one approval of the DEV phase**: the plan reviewer sets `Status: APPROVED`. Needed again only when a replan changes the approved scope |
-| plan review, and again after development | none (manual) | `/form-validation-check` | The reviewer of the testing plan runs it by hand: it lists the form validation points that unit and integration tests must cover and records the uncovered ones as findings. Development is done only when none is open |
-| after `/speckit-implement` | `after_implement` 1 | `smoke-validate` | Live validation with playwright-cli of the smoke test cases that are new or changed |
-| | `after_implement` 2 | `smoke-automate` | Playwright automation, Page Object Model, under `Testing/Smoke_automation`, of the test cases with no current PASS |
-| | `after_implement` 3 | `smoke-fix-retest` | Fixes implementation defects, appends the fix impact to `Impact_analysis.md`, re-runs the impacted smoke TCs |
-| | `after_implement` 4 | `handover` | Writes `Handover.md`: result of every smoke TC, open defects, what is left for QC |
+| after `/speckit-plan` (first plan and every replan) | `after_plan` | `test-plan` | The `link-qc-smoke-planner` agent writes `qc/{spec-name}/Smoke_TCs.md`: 3 to 7 smoke test cases (main success path of each P1 story). On a replan it revises the file; it also picks up the waiting smoke TCs of other specs that this feature unblocks |
+| before `/speckit-tasks` | `before_tasks` | `test-tasks` | **`Automate Smoke TCs: true`**: hands `/speckit-tasks` the **QC phase**, the last phase of `tasks.md`: a setup task for `qc/automation`, then per user story a live validation task and a smoke automation task (marked "(link-qc qc)"). It is the only end-to-end task set of the stories. **`false`**: adds nothing |
+| during `/speckit-implement` | (QC tasks) | `smoke-automate` setup, `smoke-validate`, `smoke-automate` | The QC phase builds `qc/automation` (Page Object Model, Playwright config) and validates and automates each story's smoke TCs |
+| after `/speckit-implement` | `after_implement` 1, 2 | `smoke-validate`, `smoke-automate` | Catch-up for whatever has no current result (a replan added a test case, a task could not run). Nothing runs twice |
+| | `after_implement` 3 | `smoke-fix-retest` | Fixes functional defects, logs the impact of each fix in the handover, re-runs the impacted smoke TCs |
+| | `after_implement` 4 | `handover` | Completes `qc/{spec-name}/Handover.md` |
 
-The six hooks are mandatory (`optional: false`): they run automatically and none of them asks for an approval. No hook runs `/form-validation-check`.
+With `Automate Smoke TCs: false` (manual smoke) the developer runs the smoke TCs by hand: no QC task is added, the four `after_implement` steps report "SKIPPED" and stop, and **there is no handover**. Spec Kit hooks cannot be conditional, so they stay registered and skip themselves.
 
-## Task and hook at the same time
+## What a project gets under `qc/`
 
-Smoke validation and smoke automation are in the task list and are hooks. The task of a user story (marked "(link-qc smoke)", last in its phase) runs the two steps for that story as soon as `/speckit-implement` has built it, which gives feedback per story instead of at the end. The `after_implement` hooks then run the same steps for whatever has no current result: a test case the task already checked is skipped, one the task could not run (plan not approved, application down) is picked up. A smoke check task is `[X]` when each of its test cases has a result of Passed, Failed, Mocked / Partially Validated or Pending Dependency; it records that the check ran, not that it passed.
+```
+qc/                                  at the repository root, next to the source folders
+  <spec-name>/Smoke_TCs.md           always
+  <spec-name>/Handover.md            only when Automate Smoke TCs is true
+  <spec-name>/.smoke-state.json      hidden; what the script remembers (which test case changed, which result is current)
+  qa-manifest.json                   only with automated smoke: tells the automation skill where the automation lives
+  automation/                        only with automated smoke: pages/ tests/ helpers/ fixtures/ (Page Object Model)
+                                     and the run output of the automation skill (reports/, screenshots/, logs)
+```
 
-## No new Spec Kit skills
+There is no bug report file, no impact analysis file, no blocked queue folder and no learning file. A manual-smoke feature has its `Smoke_TCs.md` and the hidden state, nothing else.
 
-The extension adds no `speckit-*` skill and changes no Spec Kit core skill, so the Spec Kit command list stays as shipped. Each step is a file, `.specify/extensions/link-qc/commands/<step>.md`. The hook entry in `.specify/extensions.yml` and the CLAUDE.md section both tell Claude to read that file when a Spec Kit skill emits `EXECUTE_COMMAND: speckit.link-qc.<step>`. To run a step by hand, ask for it by name ("run the link-qc smoke-validate step").
+The run output under `qc/automation/reports/{spec-name}/` (run report, automation bug report, run state) belongs to the automation skill: its gates read it. The handover summarises it, so nobody has to open it.
 
-A project that prefers slash commands installs with `--register-commands`: the steps are then also registered as `/speckit-link-qc-*` skills.
+## The smoke fails on function only
+
+A smoke test case fails only when the function does not work: a step cannot be done, or the outcome of its Expected Result does not happen (not saved, wrong state or data, wrong page, blocking error). When the function works but a text, label, message, format or layout differs from the spec, the test case **passes** and the difference is a **non-functional potential bug** (`Kind: non-functional` under "Potential Bugs" of `Handover.md`). The automation checks wording with the shipped helper `qc/automation/helpers/soft-text.ts`: a difference is a `potential-bug` annotation on a passing test, and the `smoke-automate` step logs it in the handover. Fix-retest fixes functional defects only.
+
+No link-qc step requires a unit or integration test, and no task is added for one.
+
+## QC task and hook at the same time
+
+Smoke validation and smoke automation are QC tasks and hooks. `/speckit-implement` runs the QC phase last, after every story is built. The `after_implement` hooks then run the same steps for whatever has no current result: a test case a task already checked is skipped, one the task could not run (application down) is picked up. A QC task is `[X]` when its step ran; it records that the check ran, not that it passed. With manual smoke a QC task left from earlier is closed as "skipped: manual smoke".
 
 ## How runs stay small
 
-`scripts/plan-state.mjs` decides what is current. For each smoke test case it keeps three values: the hash of the test case (the automation engine's `tc-hash.mjs`), the hash of the spec text of the requirements it cites, and its dependency status. A live validation or an automation result is kept while all three are unchanged.
+`scripts/smoke-state.mjs` decides what is current. For each smoke test case it keeps three values: the hash of the test case (the automation engine's `tc-hash.mjs`), the hash of the spec text of the requirements it cites, and its dependency status. A live validation or an automation result is kept while all three are unchanged.
 
 | Event | Effect |
 |---|---|
 | Replan adds a requirement | The new test case is added; only it is validated and automated |
-| Replan removes a requirement | Its test case leaves the scope; its results are archived in `plan-state.json`; nothing else runs |
-| Replan changes expected behaviour | That test case is marked stale in the plan and runs again |
+| Replan removes a requirement | Its test case leaves the scope; its results are archived in the state; nothing else runs |
+| Replan changes expected behaviour | That test case is marked stale in the smoke TCs file and runs again |
+| Replan changes only `plan.md` | Only the dependency fields are revised |
 | Replan changes nothing a test case cites | Nothing runs |
-| The live validation corrects a label | Automation of that test case runs again; the approval is untouched |
+| The live validation corrects a label | Automation of that test case runs again; it is not a new revision |
 
-A change of the approved scope makes plan revision R{n}, which the reviewer approves once. `node scripts/selftest-plan-state.mjs` walks these scenarios in a throw-away project.
+A change of the smoke TCs becomes revision R{n} on its own; nobody approves it. What a replan makes run again is reported by the `test-plan` step and listed under "Changes that still need a run" of the handover.
 
 ## Smoke TCs that need another spec
 
 A smoke test case declares it in its `External dependency` field: `{source} | {what is needed} | PENDING, MOCKED or AVAILABLE | {note}`.
 
-- **PENDING**: it cannot run and cannot be mocked. It is recorded in `Testing/Blocked_Smoke_TCs/`.
-- **MOCKED**: the automation runs it against a route fixture. It is reported as "Mocked / Partially Validated", never as passed, and also has a queue record.
-- When the plan of the other feature is written, the related records are taken into its "Other Spec Smoke TCs" section. After that feature is implemented the test case runs once, under its original spec, and its record is closed as RESOLVED with its history.
+- **PENDING**: it cannot run and cannot be mocked. **MOCKED**: the automation runs it against a route fixture; it is reported as "Mocked / Partially Validated", never as passed.
+- Nothing is stored for this: the queue is read from the smoke TCs files. `node .specify/extensions/link-qc/scripts/smoke-state.mjs queue` lists every waiting test case.
+- When the smoke TCs of the other feature are written, the related test cases get a row (`{original spec}/{TC id}`) in its "Other Spec Smoke TCs" section. That row is the pick-up. After that feature is implemented the test case runs once, under its original spec.
+
+## Nothing duplicated in the project
+
+The installer adds only its own files, all named after the extension, and nothing that Spec Kit or Playwright already provides:
+
+| Path in the project | Content |
+|---|---|
+| `.specify/extensions/link-qc/` | `extension.yml`, `commands/` (the six steps), `templates/` (smoke TCs, handover, `automation/soft-text.ts`), `scripts/smoke-state.mjs`, `.installed.json` (the install record) |
+| `.specify/extensions.yml` | 6 hook entries with `extension: link-qc`, each naming its step file; everything else in the file is left as it is |
+| `.claude/skills/link-qc-3c-validate-manual-test-cases-cli-lite/` | Live validation skill (run only by the `smoke-validate` step) |
+| `.claude/skills/link-qc-5c-test-run-automation-lite/` | Automation skill with its engine, without its self-test and test fixtures |
+| `.claude/agents/link-qc-smoke-planner.md` | The agent that writes the smoke TCs |
+| `.claude/rules/link-qc-*.md` | Two path-scoped rules: smoke automation code, smoke TCs |
+| `CLAUDE.md` | One marked section, a short pointer, only when the file exists |
+| `.specify/memory/constitution.md` | One marked section, a reference: it names the step files and the two rule files and repeats no rule, so the Constitution Check of `/speckit-plan` and `/speckit-analyze` can see them. Only when the file exists; `--no-constitution` leaves it out |
+
+It does **not** write: a Spec Kit template, script, skill or command; a `speckit-*` copy of its steps; a rule or principle in the constitution; `.mcp.json`; an agent with the name of a Playwright agent. It installs no tool unless `--tools` is given. Feature resolution, the project set-up and the state live in one Node script, so no PowerShell or bash script is installed.
+
+Install with the installer only. `specify extension add` would register the six steps a second time as skills.
 
 ## Requirements
 
 - A Spec Kit project (`.specify/` exists) with the Claude Code integration. Built and tested on Spec Kit 1.4.0, skills mode.
-- Node.js 18 or later (installer and the automation skill).
-- PowerShell: Windows PowerShell 5.1 or PowerShell 7+ (`setup-testing.ps1`).
+- Node.js 18 or later. Nothing else to run the steps.
 - For the live steps: `playwright-cli`, and `@playwright/test` + TypeScript in the project.
+
+`playwright-cli` is a tool of the machine, so it is never installed on its own. It is checked three times before it is needed: by the installer, by the `test-tasks` step (before `/speckit-tasks`) and by the QC setup task. When it is missing each of them prints the command, `npm install -g @playwright/cli@latest`. To have it installed for you, pass `--tools` to the installer or to one of those steps, or run `node .specify/extensions/link-qc/scripts/smoke-state.mjs tools --install`. `@playwright/test` is added to the project by the QC setup task when it is missing.
 
 ## Install
 
@@ -79,69 +121,25 @@ git clone https://github.com/AhmedZaher1233/link-QC-Spec-kit-extention.git
 node link-QC-Spec-kit-extention/bin/install.mjs path/to/project
 ```
 
-**Many projects at once (PowerShell):**
-
-```powershell
-"D:\work\project-a", "D:\work\project-b" | ForEach-Object { node D:\link-QC-Spec-kit-extention\bin\install.mjs $_ }
-```
-
 Then restart Claude Code in the project.
-
-### Options
 
 | Option | Effect |
 |---|---|
 | `--dry-run` | Show what would change, write nothing |
-| `--register-commands` | Also register the steps as `/speckit-link-qc-*` skills (default: not registered; the hooks read the step files) |
-| `--constitution` | Also append the testing rules to `.specify/memory/constitution.md` (off by default: a constitution is amended on purpose; bump its version yourself) |
-| `--no-claude-md` | Do not add the testing workflow section to `CLAUDE.md` |
-| `--no-mcp` | Do not add the `playwright-test` server to `.mcp.json` |
+| `--tools` | Install `playwright-cli` when it is missing (`npm install -g @playwright/cli@latest`). Without it nothing is installed: a missing tool is reported with the command |
+| `--no-claude-md` | Do not add the smoke testing section to `CLAUDE.md` |
+| `--no-constitution` | Do not add the reference section to the constitution (and remove it when it is there) |
 | `--uninstall` | Remove the extension |
 
-Running the installer again upgrades in place. It is idempotent.
+Running the installer again upgrades in place: it refreshes its own files and adds nothing new. The options of earlier versions (`--register-commands`, `--no-mcp`, `--no-guard`) are accepted and do nothing; `--constitution` is now the default.
 
-### With the Spec Kit CLI
-
-The repository is laid out as a Spec Kit extension (`extension.yml`, `commands/`), so the CLI can register the commands and hooks:
-
-```bash
-specify extension add link-qc --from https://github.com/AhmedZaher1233/link-QC-Spec-kit-extention/archive/refs/heads/main.zip
-```
-
-The CLI does not install Claude skills, agents or the MCP server, so run the installer afterwards as well (it replaces the CLI's hook entries with its own, no duplicates). This path was not tested; the installer path above was.
-
-## What is installed
-
-| Path in the project | Content |
-|---|---|
-| `.specify/extensions/link-qc/` | Only what the project reads at run time: `extension.yml`, `commands/`, `templates/` (testing plan, handover), `scripts/` (`plan-state.mjs`, `powershell/setup-testing.ps1`) and `.installed.json` (the install record). `README.md`, `CHANGELOG.md`, `docs/`, `bin/` and the self-test stay in this repository |
-| `.specify/extensions.yml` | 6 hook entries with `extension: link-qc`, each naming its step file; everything else in the file is left as it is |
-| `.claude/skills/speckit-link-qc-*/` | Nothing by default. Only with `--register-commands`: the steps as Claude skills |
-| `.claude/skills/form-validation-check/` | Manual form validation check skill with its `checklist.md` |
-| `.claude/skills/link-qc-3c-validate-manual-test-cases-cli-lite/` | Live validation skill |
-| `.claude/skills/link-qc-5c-test-run-automation-lite/` | Automation skill with its engine |
-| `.claude/agents/playwright-test-{planner,generator,healer}.md` | Playwright agents. An existing different file is kept as `*.md.bak` |
-| `.mcp.json` | `playwright-test` server, only when missing |
-| `CLAUDE.md` | A marked section describing the workflow, only when the file exists |
-
-Created later, per feature, by `setup-testing.ps1`:
-
-```
-Testing/
-  qa-manifest.json
-  Manual_Test/<spec-name>/Testing_plans.md      the plan (DEV approval baseline)
-                          plan-state.json       what was approved, validated and automated
-                          Impact_analysis.md    after a replan or a fix
-                          Handover.md           after implementation
-  Smoke_automation/  pages/ tests/ helpers/ fixtures/
-  Blocked_Smoke_TCs/ <spec-name>--TC-NN.md      shared queue of cross-spec blocked smoke TCs
-```
+The constitution section is the installer's only text in a Spec Kit file. It adds no principle and does not touch the version line: bump the version yourself if your governance rules ask for it. `/speckit-constitution` rewrites the file and may drop the section; run the installer again to put it back.
 
 ## Customising
 
-- Templates: copy `.specify/extensions/link-qc/templates/testing-plan-template.md` (or `handover-template.md`) to `.specify/templates/overrides/` and edit the copy. The override wins and survives upgrades. Keep the header lines, the field names and the section titles of the testing plan: `plan-state.mjs` and the skills read them.
+- Templates: copy `.specify/extensions/link-qc/templates/smoke-tcs-template.md` (or `handover-template.md`) to `.specify/templates/overrides/` and edit the copy. The override wins and survives upgrades. Keep the header lines, the field names and the section titles: `smoke-state.mjs` and the steps read them.
+- Manual smoke for one feature: set `**Automate Smoke TCs:** false` in `qc/{spec-name}/Smoke_TCs.md`.
 - Turn a hook off: set `enabled: false` on its entry in `.specify/extensions.yml`. An upgrade rewrites the link-qc entries, so set it again afterwards.
-- `claude/seed.spec.ts` is the Playwright agents' seed test. Copy it into the project only if you use the planner in live mode or the generator agent.
 
 ## Uninstall
 
@@ -149,35 +147,38 @@ Testing/
 node link-QC-Spec-kit-extention/bin/install.mjs path/to/project --uninstall
 ```
 
-Removes the extension folder, its skills, hooks and marked sections. Keeps the Playwright agents, the `.mcp.json` entry and `Testing/`.
+Removes the extension folder, its skills, agent, rules, Spec Kit hooks, the `CLAUDE.md` section and the constitution section (the rest of both files is left byte for byte). Keeps `qc/` and `playwright-cli`.
 
-## Migrating a project that already has the hand-made setup
+## Upgrading a project from 1.x
 
-A project that got these hooks by hand (the DS-MOSS Care SpecKit repository this extension was extracted from) should remove the old copies after installing, otherwise each step runs twice:
+Run the installer again. It reads what the earlier version recorded and removes what this version no longer ships:
 
-- in `.specify/extensions.yml`: the old `after_plan` and `after_implement` entries whose `command` is `playwright-test-planner`, `link-qc-3c-validate-manual-test-cases-cli-lite` or `link-qc-5c-test-run-automation-lite`;
-- `.specify/scripts/powershell/setup-testing.ps1` and `.specify/templates/testing-plan-template.md`.
+- the skills `form-validation-check` and `link-qc-scenario-design`, the reviewer agent, the checklists and the review rule;
+- the Playwright agents 1.x installed (`playwright-test-planner`, `-generator`, `-healer`): a file the project had before (`*.md.bak`) is put back, otherwise the file is removed;
+- steps registered as `speckit-link-qc-*` skills, the plan approval guard hook and `principles.md`; a marked link-qc section of the constitution (the 1.x rules) is replaced by the reference section.
 
-The installer never touches those. It does replace the three skills of the same name under `.claude/skills/` with its own copies.
+It names, and does not touch, what it cannot own: a `playwright-test` server in `.mcp.json`, a `seed.spec.ts` at the project root, link-qc lines written in the constitution outside the marked section, and `.claude/checklists/link-qc-profile.md` (your own notes). Remove them by hand if nothing else uses them.
+
+The files of a feature are not moved. For each feature in progress, run `/speckit-plan` (or the link-qc `test-plan` step) again to get `qc/{spec-name}/Smoke_TCs.md`, and regenerate `tasks.md` with `/speckit-tasks`. A 1.x `Testing/` folder is no longer read.
 
 ## Repository layout
 
 ```
 extension.yml            Spec Kit extension manifest (commands, hooks)
-commands/                The six steps (read by the hooks; not registered as skills by default)
-templates/               testing-plan-template.md, handover-template.md
-scripts/                 plan-state.mjs, selftest-plan-state.mjs
-scripts/powershell/      setup-testing.ps1
-claude/skills/           form-validation-check, link-qc-3c… and link-qc-5c… skills
-claude/agents/           Playwright planner, generator, healer agents
-claude/seed.spec.ts      Seed test of the Playwright agents
-docs/                    CLAUDE.md section, constitution amendment
-reference/               Source spreadsheets of the form validation checklist
+commands/                The six steps (read by the hooks; never registered as skills)
+templates/               smoke-tcs-template.md, handover-template.md
+templates/automation/    soft-text.ts (non-failing wording check of the smoke automation)
+scripts/                 smoke-state.mjs and the two self-tests
+claude/skills/           link-qc-3c… (live validation) and link-qc-5c… (automation, with its engine)
+claude/rules/            Path-scoped rules (installed to .claude/rules/)
+claude/agents/           link-qc-smoke-planner
+docs/                    The CLAUDE.md section and the constitution reference section
 bin/install.mjs          Installer / uninstaller
+.github/workflows/       CI: npm test on push and pull request
 ```
 
 ## Releasing a new version
 
-1. Change the content, then raise `version` in `extension.yml` and `package.json` and add a `CHANGELOG.md` entry.
-2. Tag it (`git tag v1.1.0 && git push --tags`).
+1. Change the content, then raise `version` in `extension.yml` and `package.json` and add a `CHANGELOG.md` entry. Run `npm test`: `selftest-extension.mjs` fails when a removed file comes back, an instruction names a file that no longer exists, an install adds a file that is not its own, or the versions differ.
+2. Tag it with that version (`git tag v2.0.0 && git push --tags`).
 3. Projects upgrade by running the install command again.

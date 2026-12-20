@@ -1313,7 +1313,7 @@ export function availableMemMb() {
 
 // Testing/qa-manifest.json seen from the automation root (execution.maxWorkers may only LOWER the ceiling)
 function readManifest(cwd) {
-  for (const p of [path.join(cwd, 'qa-manifest.json'), path.join(cwd, '..', 'qa-manifest.json'), path.join(cwd, 'Testing', 'qa-manifest.json'), path.join(cwd, '..', 'Testing', 'qa-manifest.json')]) {
+  for (const p of [path.join(cwd, 'qa-manifest.json'), path.join(cwd, '..', 'qa-manifest.json'), path.join(cwd, 'qc', 'qa-manifest.json'), path.join(cwd, '..', 'qc', 'qa-manifest.json'), path.join(cwd, 'Testing', 'qa-manifest.json'), path.join(cwd, '..', 'Testing', 'qa-manifest.json')]) {
     try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch { /* next candidate */ }
   }
   return null;
@@ -1413,7 +1413,7 @@ export function automationRootOf(runFile, runJson) {
 export function projectRootOf(automationRoot, explicit = null) {
   if (typeof explicit === 'string' && explicit) return path.resolve(explicit);
   for (let d = path.resolve(automationRoot), i = 0; i < 6; i++) {
-    if (isFile(path.join(d, 'Testing', 'qa-manifest.json')) || isFile(path.join(d, '.specify', 'memory', 'constitution.md'))) return d;
+    if (isFile(path.join(d, 'qc', 'qa-manifest.json')) || isFile(path.join(d, 'Testing', 'qa-manifest.json')) || isFile(path.join(d, '.specify', 'memory', 'constitution.md'))) return d;
     const up = path.dirname(d);
     if (up === d) break;
     d = up;

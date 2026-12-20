@@ -9,8 +9,9 @@ environments, TC locations and run settings, saying what was reused. After ANY a
 this skill's Q&A and, if project-wide, to `## Project Knowledge`. Missing from both → ASK (interactive) or BLOCKED
 (pipeline):
 1. **TC document path** — skill 3's `TEST-CASES-{feature}.md`. Grep ONLY its `Status:` line(s) here (read in full
-   ONCE at Writing Automation Code, reused while `{run_file}.source_sha256` holds). `APPROVED` → proceed. Anything
-   else (`PENDING HUMAN REVIEW`, other value, no line, differing lines) → **ask ONCE**, before any other question and
+   ONCE at Writing Automation Code, reused while `{run_file}.source_sha256` holds). `APPROVED` → proceed. **No `Status:` line → proceed
+   with no question** (a link-qc `Smoke_TCs.md`: owned by the developer, no review step). Any other value
+   (`PENDING HUMAN REVIEW`, other value, differing lines) → **ask ONCE**, before any other question and
    before anything is written, naming the value: **A) Approve now** — set `Status: APPROVED` (that line only),
    proceed, the final message says so. **B) Run without approval** — document untouched; the report's `Source
    document` line, the phase's `### Deviations` and the final message carry `Status: {value} — run without approval

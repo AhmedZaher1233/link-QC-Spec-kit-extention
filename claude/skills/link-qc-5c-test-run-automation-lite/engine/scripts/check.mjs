@@ -491,7 +491,7 @@ export function snapshotBody(inputs, { skillDir = SKILL_DIR } = {}) {
   const configFiles = inv ? inv.configs.map((c) => c.file) : [];
   const configs = {};
   for (const c of configFiles) configs[c] = fileSha(path.resolve(root, c));
-  for (const p of [path.join(autoDir, 'tsconfig.json'), path.join(autoDir, 'package.json'), path.join(root, 'Testing', 'qa-manifest.json'), path.join(root, 'Testing', 'qa-allow.json')]) if (isFile(p)) configs[relTo(root, p)] = fileSha(p);
+  for (const p of [path.join(autoDir, 'tsconfig.json'), path.join(autoDir, 'package.json'), path.join(root, 'qc', 'qa-manifest.json'), path.join(root, 'qc', 'qa-allow.json'), path.join(root, 'Testing', 'qa-manifest.json'), path.join(root, 'Testing', 'qa-allow.json')]) if (isFile(p)) configs[relTo(root, p)] = fileSha(p);
   const tFile = findTimeoutsFile(autoDir);
   const lint = lintFacts([autoDir, root]);
   const body = {

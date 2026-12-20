@@ -82,7 +82,13 @@ export function walkProject(root, { depth = 6, extra = [] } = {}) {
 
 /* ---------------- the manifest ---------------- */
 
-export function readManifest(root) { return readJson(path.join(path.resolve(root), 'Testing', 'qa-manifest.json')); }
+/** Where the QA manifest may live, first match wins: qc/ (link-qc 2.x layout, repository root), then Testing/ (1.x). */
+export const MANIFEST_CANDIDATES = ['qc/qa-manifest.json', 'Testing/qa-manifest.json'];
+/** The project-relative path of the manifest that exists, or null. */
+export function manifestRel(root) { const R = path.resolve(root); return MANIFEST_CANDIDATES.find((p) => isFile(path.join(R, p))) || null; }
+export function readManifest(root) { const m = manifestRel(root); return m ? readJson(path.join(path.resolve(root), m)) : null; }
+/** The exceptions file next to the manifest: qc/qa-allow.json, else Testing/qa-allow.json. */
+export function allowRel(root) { const m = manifestRel(root); return m && m.startsWith('qc/') ? 'qc/qa-allow.json' : 'Testing/qa-allow.json'; }
 
 /* ---------------- the Spec Kit constitution (optional, read-only) ---------------- */
 
@@ -103,7 +109,7 @@ export function constitutionPaths(root) {
 }
 
 /** Where the automation lives when the manifest does not say: the constitution's documented automation / e2e folder → the folder
- *  of the project's one Playwright config → an existing Testing/Automation → tests/e2e in a Spec Kit project → Testing/Automation.
+ *  of the project's one Playwright config → an existing qc/automation or Testing/Automation → tests/e2e in a Spec Kit project → Testing/Automation.
  *  { path, source } — the source tells the caller how sure the answer is (`default` = nothing documented or found). */
 const DISCOVERED = new Map();
 export function discoverAutomationRoot(root, manifest = undefined) {
@@ -118,6 +124,7 @@ export function discoverAutomationRoot(root, manifest = undefined) {
     const dirs = [...new Set(walkProject(R, { depth: 5 }).filter((f) => CONFIG_NAMES.includes(path.basename(f)) && looksLikeConfig(read(f) || '')).map((f) => rel(R, path.dirname(f))))];
     if (dirs.length === 1) found = { path: dirs[0], source: 'playwright-config' };
   }
+  if (!found && isDir(path.join(R, 'qc', 'automation'))) found = { path: 'qc/automation', source: 'existing' };
   if (!found && isDir(path.join(R, 'Testing', 'Automation'))) found = { path: 'Testing/Automation', source: 'existing' };
   if (!found && isDir(path.join(R, '.specify'))) found = { path: 'tests/e2e', source: 'default' };
   if (!found) found = { path: 'Testing/Automation', source: 'default' };

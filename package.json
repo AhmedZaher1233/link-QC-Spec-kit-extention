@@ -1,7 +1,7 @@
 {
   "name": "link-qc-speckit-extension",
-  "version": "1.5.1",
-  "description": "Link QC testing extension for Spec Kit: testing plan with one DEV approval, change-aware live smoke validation and automation, fix-retest, cross-spec blocked queue, DEV handover, manual form validation check",
+  "version": "2.0.0",
+  "description": "Link QC smoke testing extension for Spec Kit, two documents per feature: developer-owned smoke TCs with no review step, and, when Automate Smoke TCs is true, change-aware live validation and automation under qc/automation as a QC phase of tasks.md, function-only smoke verdict, fix-retest, cross-spec dependencies and the DEV handover",
   "private": true,
   "type": "module",
   "bin": {
@@ -10,7 +10,7 @@
   "scripts": {
     "install-into": "node bin/install.mjs",
     "uninstall-from": "node bin/install.mjs --uninstall",
-    "test": "node scripts/selftest-plan-state.mjs"
+    "test": "node scripts/selftest-smoke-state.mjs && node claude/skills/link-qc-5c-test-run-automation-lite/scripts/selftest-lite.mjs && node scripts/selftest-extension.mjs"
   },
   "engines": {
     "node": ">=18"

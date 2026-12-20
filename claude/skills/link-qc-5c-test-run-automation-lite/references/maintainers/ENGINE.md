@@ -45,8 +45,13 @@ installed. `QA_LITE_FULL_DIR` still overrides the engine folder (tests, or point
 14. (1.7.0) `engine/scripts/cli-heal.mjs` (NEW — byte-identical with link-qc-5 3.4.0's) + `run-stage.mjs` (imports it; the stage
     end calls `evaluate` and writes `tc_def` / `cli_heal`; `offerCliHeal` / `probePlaywrightCli` / `cumulativeTcs` removed) +
     `run-data.mjs` (the `Automation healing` Run bullet from the book, `healLine`).
+15. (link-qc 2.0.0) `qc/` layout at the repository root: `engine/scripts/project-env.mjs` — `MANIFEST_CANDIDATES`
+    (`qc/qa-manifest.json`, then `Testing/qa-manifest.json`), `manifestRel()`, `allowRel()`, `readManifest()` reads the first
+    that exists, `discoverAutomationRoot()` finds an existing `qc/automation`; `check.mjs`, `validate-automation.mjs`
+    (manifest and `qa-allow.json`) and `run-stage.mjs` (worker ceiling manifest, `projectRootOf`) also look in `qc/`.
+    `engine/references/intake.md` — a document with no `Status:` line proceeds with no approval question.
 
-With a `Testing/qa-manifest.json` that names its paths, 2-5 change nothing. Apart from 1-14 nothing differs from Full 3.2.0: the engine keeps the Full gate-record shape, the `@link-qc-5-template` markers and the
+With a `Testing/qa-manifest.json` that names its paths, 2-5 change nothing. Apart from 1-15 nothing differs from Full 3.2.0: the engine keeps the Full gate-record shape, the `@link-qc-5-template` markers and the
 `link-qc-5-*` artifact names, so reports, gate records and run files stay readable by the Full skill and its renderer.
 
 ## Lite rules that override the engine's references (the engine text is left unchanged)

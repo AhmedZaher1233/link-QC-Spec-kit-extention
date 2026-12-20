@@ -4,7 +4,7 @@ Goal: an approved document, a run file, a healthy environment, and POM specs tha
 or ONE read; do nothing the stage does not name. `lite` = `node .claude/skills/link-qc-5c-test-run-automation-lite/scripts/lite.mjs`.
 
 ## 1 · Approval and delivery (no reading of the document yet)
-1. Grep `^\*{0,2}Status:` in {tc doc}, first match only — the `Status:` header line (an unanchored "Status" search can hit the title of a feature named "… status"). `APPROVED` → go. Anything else → ONE question: **approve now** (rewrite that
+1. Grep `^\*{0,2}Status:` in {tc doc}, first match only — the `Status:` header line (an unanchored "Status" search can hit the title of a feature named "… status"). `APPROVED` → go. **No `Status:` line at all → go, no question** (a link-qc `Smoke_TCs.md` has no review step and no approval). Any other value → ONE question: **approve now** (rewrite that
    one line to `APPROVED`, nothing else in the document) / **run without approval** (report it under Deviations) / **stop**. `--approve` /
    `--unapproved` answer it. Never edit the document otherwise; never use skill 4's beautified copy.
 2. Delivery is **not asked**: markdown report + failure-only screenshots, unless the user already said otherwise (`--report`, `--screenshots`).
@@ -103,6 +103,6 @@ test.describe('REQ-001: an order can be created and listed', () => {
   A learned wait before the reset applies to this journey only.
 - **Journeys** (teardown, auth setup): `annotation: { type: 'journey', description: 'setup' | 'teardown' }`, no `[TC-ID]`; list each once with
   `lite journey --run-file {rf} --spec {file}`; keep them in every `checkpoint-a` / `finalize --files` (all other rules apply to them).
-- Run `npx tsc --noEmit -p Testing/Automation` yourself only if `checkpoint-a` is not about to run — it does it for you.
+- Run `npx tsc --noEmit -p {automation root}` yourself only if `checkpoint-a` is not about to run — it does it for you.
 
 Done when the specs exist. Next: stage 2 — `lite checkpoint-a`.

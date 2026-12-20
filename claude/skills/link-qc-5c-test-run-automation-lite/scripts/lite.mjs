@@ -139,10 +139,10 @@ export async function automationRootOf(root, given, rr = null) {
 export async function projectFacts(root) {
   const env = await load('project-env.mjs');
   const manifest = env.readManifest(root);
-  const learnRel = (manifest && manifest.paths && typeof manifest.paths.learningFile === 'string' && manifest.paths.learningFile) || 'Testing/project-learning.md';
+  const learnRel = (manifest && manifest.paths && typeof manifest.paths.learningFile === 'string' && manifest.paths.learningFile) || (isFile(path.join(root, 'qc', 'project-learning.md')) ? 'qc/project-learning.md' : 'Testing/project-learning.md');
   const auto = env.discoverAutomationRoot(root, manifest);
   return {
-    manifest: manifest ? 'Testing/qa-manifest.json' : null,
+    manifest: manifest ? env.manifestRel(root) : null,
     learning: isFile(path.join(root, learnRel)) ? learnRel : null,
     constitution: isFile(path.join(root, env.CONSTITUTION)) ? env.CONSTITUTION : null,
     automationRoot: auto.path, automationRootSource: auto.source,
@@ -162,14 +162,16 @@ function findTcDocs(dir, depth = 6, out = []) {
   }
   return out.sort();
 }
-/** The spec a TC document belongs to: spec.md beside it or in an ancestor folder (Spec Kit: specs/{feature}/spec.md). */
+/** The spec a TC document belongs to: spec.md beside it or in an ancestor folder (Spec Kit: specs/{feature}/spec.md);
+ *  else the Spec Kit feature of the same name (link-qc: qc/{feature}/Smoke_TCs.md → specs/{feature}/spec.md). */
 function specFor(root, tcPath) {
   for (let d = path.dirname(tcPath), i = 0; i < 4 && posix(path.relative(root, d)).indexOf('..') !== 0; i++) {
     if (isFile(path.join(d, 'spec.md'))) return path.join(d, 'spec.md');
     if (path.resolve(d) === path.resolve(root)) break;
     d = path.dirname(d);
   }
-  return null;
+  const sameName = path.join(root, 'specs', path.basename(path.dirname(tcPath)), 'spec.md');
+  return isFile(sameName) ? sameName : null;
 }
 const draftDir = (rr, n) => path.join(rr, 'artifacts', 'drafts', 'phase-' + n);
 const liteDir = (rr) => path.join(rr, 'artifacts', 'lite');
@@ -370,14 +372,17 @@ function tcStatuses(progressDir, phase) {
 
 /* ---------------- init-run ---------------- */
 
-/** The TC document location → { leaf: "SPEC-x/US-1-name" | "US-1-name", feature } (existing folder conventions). */
+/** The TC document location → { leaf: "SPEC-x/US-1-name" | "US-1-name", feature } (existing folder conventions).
+ *  The feature names the reports (TEST-RUN-REPORT-{feature}.md): TEST-CASES-{feature}.md gives it; a document with a
+ *  fixed name (link-qc: qc/{feature}/Smoke_TCs.md — the same file name in every spec) takes it from its folder. */
 export function leafOf(tcDoc) {
   const p = posix(tcDoc);
   const m = p.match(/\/TestCases\/(.+)\/([^/]+)$/i);
   const folder = m ? m[1] : posix(path.dirname(p)).split('/').slice(-1)[0];
   const file = path.basename(p);
   const fm = file.match(/^TEST-CASES-(.+)\.md$/i);
-  return { leaf: folder, feature: fm ? fm[1] : file.replace(/\.md$/i, '') };
+  const folderName = folder.split('/').pop();
+  return { leaf: folder, feature: fm ? fm[1] : folderName && folderName !== '.' ? folderName : file.replace(/\.md$/i, '') };
 }
 
 export async function initRun(args) {
@@ -512,13 +517,13 @@ export async function initRun(args) {
     if (!run.data_changes && old.data_changes) run.data_changes = old.data_changes;
   }
   writeJsonAtomic(runFile, run);
-  const ok = !status || /approved/i.test(status);
+  const ok = !status || (/\bapproved\b/i.test(status) && !/\b(?:not|un)[ -]*approved\b/i.test(status)); // "NOT APPROVED" is not an approval
   return finish(args, 'init-run', { ...(archived ? { archived } : {}),
     outcome: 'OK', phase, runFile: rel(process.cwd(), runFile), resultsRoot: rel(process.cwd(), rr), automationRoot: rel(process.cwd(), ar) + ' (' + autoSource + ')', feature, tcs: inScope.length,
     sources: { tc: run.lite.sources.tc, data: run.lite.sources.data, spec: run.lite.sources.spec, constitution: facts.constitution, manifest: facts.manifest, learning: facts.learning },
     stages: { smoke: stages.smoke.length, positive: stages.positive.length, negative: stages.negative.length }, ...planView, layers: uniq(Object.values(layers)), project,
     delivery: run.delivery, dataChanges: run.data_changes ? (run.data_changes.consent === 'yes' ? run.data_changes.tcs.length + ' TC(s)' : 'none') : 'not asked',
-    document: status ? status.trim() : 'no Status line', next: !ok ? 'document is not APPROVED — approve / run unapproved / stop (one question)' : tagProblems.length ? 'retag the listed tests (tagIssues), then preflight' : 'preflight',
+    document: status ? status.trim() : 'no Status line — needs no approval (link-qc smoke TCs)', next: !ok ? 'document is not APPROVED — approve / run unapproved / stop (one question)' : tagProblems.length ? 'retag the listed tests (tagIssues), then preflight' : 'preflight',
   }, null, null);
 }
 
@@ -583,7 +588,7 @@ export async function preflight(args) {
   if (typeof args['run-file'] !== 'string') return blocked(args, 'preflight', '--run-file is required');
   const argv = ['preflight', '--run-file', path.resolve(args['run-file'])];
   for (const k of ['probe-url', 'env-id', 'cli', 'cwd', 'root', 'workers']) if (typeof args[k] === 'string') argv.push('--' + k, args[k]);
-  // Lite runs from the project root: name it, so a project without Testing/qa-manifest.json is never mistaken for the folder above its automation root
+  // Lite runs from the project root: name it, so a project without qc/ or Testing/qa-manifest.json is never mistaken for the folder above its automation root
   if (typeof args.root !== 'string') argv.push('--root', process.cwd());
   if (args.headless) argv.push('--headless');
   const r = spawnJson('run-stage.mjs', argv);
@@ -725,7 +730,7 @@ export function evaluateA({ components, ruleToCheck, mapping, coverage, docIds, 
   const pomBad = pomF.filter((f) => f.severity === 'violation' || f.severity === 'review');
   const hits = (components.scan && components.scan.hits) || [];
   const pomEvid = [...pomBad.map(refOf), ...hits.map((h) => h.file + ':' + h.line + ' imports ' + h.imports)];
-  const pom = pomEvid.length ? rec('lite:pom', 'FAIL', pomBad.length + ' page-object violation / undecided finding(s)' + (hits.length ? ' and ' + hits.length + ' spec-imports-spec' : '') + ' — fix the code (an approved exception goes in Testing/qa-allow.json)', pomEvid, ['1,2,4,5|tool:validator', '35|tool:scan'])
+  const pom = pomEvid.length ? rec('lite:pom', 'FAIL', pomBad.length + ' page-object violation / undecided finding(s)' + (hits.length ? ' and ' + hits.length + ' spec-imports-spec' : '') + ' — fix the code (an approved exception goes in qc/qa-allow.json, or Testing/qa-allow.json in a 1.x layout)', pomEvid, ['1,2,4,5|tool:validator', '35|tool:scan'])
     : rec('lite:pom', 'verified-mechanical', 'no raw locator / driving / chained locator / spec helper / duplicate page object in ' + ((v.counts && v.counts.files) || 0) + ' file(s)', [], ['1,2,4,5|tool:validator', '35|tool:scan']);
   // 3 — TC coverage & traceability
   // declared journeys (L10): exempt from "no [TC-ID]" only when the run file lists them; never carry a TC-ID themselves

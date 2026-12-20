@@ -20,8 +20,8 @@ DEPENDS ON:
 
 INPUT — WHAT YOU MUST PROVIDE
   REQUIRED
-  1. The test-case document, Status: APPROVED   (e.g. Testing/Manual_Test/TestCases/[SPEC-x/]US-.../TEST-CASES-{feature}.md)
-     An unapproved document gets ONE question: approve now / run without approval / stop  (--approve / --unapproved answer it).
+  1. The test-case document, Status: APPROVED or no Status line at all   (e.g. qc/{spec}/Smoke_TCs.md, or TEST-CASES-{feature}.md)
+     A document with any other Status gets ONE question: approve now / run without approval / stop  (--approve / --unapproved answer it).
   2. The application URL and its environment class (test or staging) — asked once if the learning file does not hold them.
   3. Credentials by SECRET NAME (the project's {automation root}/.env) — never typed in chat. Tests sign in ONCE per role:
      the auth strategy (stored session per role, or an API sign-in after each reset) is probed once or taken from the
@@ -36,7 +36,7 @@ INPUT — WHAT YOU MUST PROVIDE
                                 lite init-run / lite consent write the record — every change then goes through the data ledger)
   - --headless, --ado (Azure DevOps close-out through the existing integration; not required)
 
-OUTPUT   ({automation root} = flag → QA manifest → constitution → the project's Playwright config → Testing/Automation)
+OUTPUT   ({automation root} = flag → QA manifest (qc/, else Testing/) → constitution → the project's Playwright config → qc/automation or Testing/Automation)
   {automation root}/{tests,pages,helpers,...}                        the automation (existing POMs reused)
   {automation root}/reports/[SPEC-x/]US-.../TEST-RUN-REPORT-{feature}.md   (+ .html when asked)  and  BUG-REPORT-{feature}.md
   {automation root}/reports/.../.runs/phase-N.json, phase-N.checkpoint-A.json, phase-N.checkpoint-B.json

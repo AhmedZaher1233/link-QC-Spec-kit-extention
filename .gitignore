@@ -1,3 +1,5 @@
 node_modules/
 .DS_Store
 Thumbs.db
+# personal MCP configuration (machine paths); never part of the extension
+.mcp.json

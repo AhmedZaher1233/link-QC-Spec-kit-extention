@@ -1,0 +1,14 @@
+---
+paths:
+  - "qc/**/Smoke_TCs.md"
+---
+- Smoke test cases only: no high-level grid, no unit or integration rows. The developer who runs `/speckit-plan` owns the file; there is no review step and no `Status:` line.
+- Never change the `Automate Smoke TCs` line unless the owner asks: `true` = QC phase in `tasks.md`, `false` = manual smoke.
+- Ids are stable: never renumber a `TC-NN`, and never reuse the id of a removed one.
+- Keep the header lines, field names and section titles: `smoke-state.mjs` and the skills read them.
+- A result is what was observed, never what was expected.
+- A potential bug or a finding of the live validation goes to `Handover.md` next to the file, never into it. The spec folder holds these two documents and no other.
+- Never change the meaning of an Expected Result or a design field during a run: raise an Open finding (in `Handover.md`) or a `Q-{n}`.
+- `## Open Questions` exists only when a smoke TC has a question.
+- Tokens only (`[E1]`, `[A1]`, `[D1]`): no URL, username, password, selector or code in a test case.
+- Recount the header lines before saving: they equal the test-case blocks.

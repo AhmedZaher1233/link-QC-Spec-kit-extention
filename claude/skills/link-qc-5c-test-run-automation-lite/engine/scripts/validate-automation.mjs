@@ -188,7 +188,7 @@ const JUSTIFY_WORDS = /(retry|back-?off|debounce|throttle|poll|animation|transit
 /* ---------------- path resolution ---------------- */
 
 function resolvePaths(root, args, pushFinding) {
-  const manifestPath = path.join(root, 'Testing/qa-manifest.json');
+  const manifestPath = [path.join(root, 'qc/qa-manifest.json'), path.join(root, 'Testing/qa-manifest.json')].find((f) => isFile(f)) || path.join(root, 'Testing/qa-manifest.json');
   let manifest = null;
   let manifestState = 'absent';
   if (isFile(manifestPath)) {
@@ -306,7 +306,7 @@ function pragmaCovers(p, finding, blocks) {
 
 function loadAllowList(root, args, pushFinding) {
   const given = str(args['allow-file']);
-  const file = given ? path.resolve(root, given) : path.join(root, 'Testing/qa-allow.json');
+  const file = given ? path.resolve(root, given) : ([path.join(root, 'qc/qa-allow.json'), path.join(root, 'Testing/qa-allow.json')].find((f) => isFile(f)) || path.join(root, 'Testing/qa-allow.json'));
   if (!isFile(file)) return { entries: [], file: null };
   let json;
   try { json = JSON.parse(read(file) || ''); }

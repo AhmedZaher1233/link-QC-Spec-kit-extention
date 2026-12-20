@@ -162,7 +162,24 @@ ${helperLine}`;
   fs.writeFileSync(unapproved, fs.readFileSync(path.join(dir, 'TEST-CASES-orders.md'), 'utf8').replace('**Status:** APPROVED', '**Status:** PENDING HUMAN REVIEW'));
   const un = lite(['init-run', '--root', '.', '--tc', 'Testing/Manual_Test/TestCases/SPEC-demo/US-1-orders/TEST-CASES-draft.md'], { cwd: proj });
   truthy(p, 'an unapproved document is named in next (the one approval question)', un.json && /not APPROVED/.test(un.json.next));
-  check('2 init-run: SPEC/US folders, stages, layers, delivery defaults, phase counter, approval hint', p, r.json);
+  const noStatus = path.join(dir, 'TEST-CASES-smoke.md');
+  fs.writeFileSync(noStatus, fs.readFileSync(path.join(dir, 'TEST-CASES-orders.md'), 'utf8').replace(/^\*\*Status:\*\* APPROVED\r?\n/m, ''));
+  const ns = lite(['init-run', '--root', '.', '--tc', 'Testing/Manual_Test/TestCases/SPEC-demo/US-1-orders/TEST-CASES-smoke.md'], { cwd: proj });
+  truthy(p, 'a document with no Status line (link-qc Smoke_TCs.md) needs no approval: no question in next', ns.json && ns.json.outcome === 'OK' && !/not APPROVED/.test(ns.json.next || '') && /no Status line/.test(ns.json.document || ''));
+  const notApproved = path.join(dir, 'TEST-CASES-rejected.md');
+  fs.writeFileSync(notApproved, fs.readFileSync(path.join(dir, 'TEST-CASES-orders.md'), 'utf8').replace('**Status:** APPROVED', '**Status:** NOT APPROVED'));
+  const na = lite(['init-run', '--root', '.', '--tc', 'Testing/Manual_Test/TestCases/SPEC-demo/US-1-orders/TEST-CASES-rejected.md'], { cwd: proj });
+  truthy(p, '"NOT APPROVED" is not an approval', na.json && /not APPROVED/.test(na.json.next || ''));
+  // link-qc layout: the same file name in every spec — the feature (report names) and the spec come from the folder
+  eq(p, 'leafOf: a fixed file name takes the feature from its folder', leafOf('qc/001-orders/Smoke_TCs.md'), { leaf: '001-orders', feature: '001-orders' });
+  const qcDir = path.join(proj, 'qc', '001-orders');
+  fs.mkdirSync(qcDir, { recursive: true });
+  fs.mkdirSync(path.join(proj, 'specs', '001-orders'), { recursive: true });
+  fs.writeFileSync(path.join(proj, 'specs', '001-orders', 'spec.md'), '# Orders\n');
+  fs.writeFileSync(path.join(qcDir, 'Smoke_TCs.md'), fs.readFileSync(path.join(dir, 'TEST-CASES-orders.md'), 'utf8').replace(/^\*\*Status:\*\* APPROVED\r?\n/m, ''));
+  const qc = lite(['init-run', '--root', '.', '--tc', 'qc/001-orders/Smoke_TCs.md', '--data', 'qc/001-orders/Smoke_TCs.md'], { cwd: proj });
+  eq(p, 'qc/{spec}/Smoke_TCs.md: feature = the spec folder, spec.md found under specs/{spec}', [qc.json && qc.json.outcome, qc.json && qc.json.feature, qc.json && qc.json.sources && qc.json.sources.spec], ['OK', '001-orders', 'specs/001-orders/spec.md']);
+  check('2 init-run: SPEC/US folders, stages, layers, delivery defaults, phase counter, approval hint, qc layout', p, r.json);
 }
 
 /* 2b — RC-L1 / L3 / L9: init-run writes the run plan merge needs (projects + one required variant per TC), takes the browser
@@ -1203,6 +1220,10 @@ async function shopBaseline(root) {
   eq(p, 'resolver: Spec Kit default', env.discoverAutomationRoot(mk('r-sk', { '.specify/templates/x.md': '' })), { path: 'tests/e2e', source: 'default' });
   eq(p, 'resolver: manifest first', env.discoverAutomationRoot(mk('r-mf', { 'Testing/qa-manifest.json': JSON.stringify({ paths: { automationRoot: 'qa/auto' } }), '.specify/memory/constitution.md': '`tests/e2e/`' })), { path: 'qa/auto', source: 'manifest' });
   eq(p, 'resolver: nothing documented', env.discoverAutomationRoot(mk('r-none', { 'README.md': '' })), { path: 'Testing/Automation', source: 'default' });
+  const qcProj = mk('r-qc', { 'qc/qa-manifest.json': JSON.stringify({ paths: { automationRoot: 'qc/automation', learningFile: 'qc/project-learning.md' } }), 'Testing/qa-manifest.json': JSON.stringify({ paths: { automationRoot: 'Testing/Automation' } }) });
+  eq(p, 'manifest: qc/qa-manifest.json (link-qc 2.x) wins over Testing/', [env.manifestRel(qcProj), env.discoverAutomationRoot(qcProj)], ['qc/qa-manifest.json', { path: 'qc/automation', source: 'manifest' }]);
+  eq(p, 'manifest: Testing/qa-manifest.json still read in a 1.x layout', env.manifestRel(mk('r-1x', { 'Testing/qa-manifest.json': '{}' })), 'Testing/qa-manifest.json');
+  eq(p, 'resolver: an existing qc/automation is found', env.discoverAutomationRoot(mk('r-qcdir', { 'qc/automation/pages/.keep': '' })), { path: 'qc/automation', source: 'existing' });
   eq(p, 'constitution paths: backticked repo paths only (no URLs, globs, ..)', env.constitutionPaths(proj), ['tests/e2e', 'tests/unit', 'specs/<feature>/spec.md'].filter((x) => !/[<>]/.test(x)));
   check('29 Spec Kit project without manifest / learning file: constitution-first discovery, gates unchanged, nothing created', p, { init: r.json && r.json.sources, a: a1.json && a1.json.outcome, pf: pf.json && pf.json.outcome });
 }
